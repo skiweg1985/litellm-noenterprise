@@ -4,9 +4,12 @@ from typing import Final
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import pytest
+
 import litellm.litellm_core_utils.duration_parser as duration_parser
 from litellm.litellm_core_utils.duration_parser import (
     duration_in_seconds,
+    duration_in_seconds_from,
     get_budget_window_start,
     get_next_standardized_reset_time,
 )
@@ -192,6 +195,34 @@ class TestStandardizedResetTime(unittest.TestCase):
         self.assertEqual(result, expected)
 
 
+@pytest.mark.parametrize(
+    "long_spelling,short_form",
+    [
+        ("1month", "1mo"),
+        ("7days", "7d"),
+        ("2weeks", "2w"),
+        ("1hour", "1h"),
+        ("5min", "5m"),
+        ("30sec", "30s"),
+    ],
+)
+def test_long_unit_spelling_resets_on_the_schedule_it_is_charged_for(long_spelling: str, short_form: str) -> None:
+    now: Final = datetime(2026, 11, 13, 18, 0, tzinfo=timezone.utc)
+    assert duration_in_seconds_from(now, long_spelling) == duration_in_seconds_from(now, short_form)
+    reset: Final = get_next_standardized_reset_time(long_spelling, now, "UTC")
+    assert reset == get_next_standardized_reset_time(short_form, now, "UTC")
+    assert get_budget_window_start(long_spelling, reset) == get_budget_window_start(short_form, reset)
+
+
+def test_long_month_spelling_without_a_calendar_schedule_keeps_its_nightly_reset() -> None:
+    now: Final = datetime(2026, 11, 13, 18, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="1 month"):
+        get_next_standardized_reset_time("3mo", now, "UTC")
+    reset: Final = get_next_standardized_reset_time("3months", now, "UTC")
+    assert reset == datetime(2026, 11, 14, tzinfo=timezone.utc)
+    assert get_budget_window_start("3months", reset) == datetime(2026, 11, 13, tzinfo=timezone.utc)
+
+
 class TestResetTimeOfDay(unittest.TestCase):
     """A configurable reset_time_of_day shifts day/week/month resets off midnight."""
 
@@ -368,10 +399,45 @@ class TestGetBudgetWindowStart(unittest.TestCase):
 
     def test_unrecognized_duration_is_the_one_day_window_the_scheduler_falls_back_to(self):
         self.assertEqual(
-            get_budget_window_start("1hr", datetime(2024, 1, 16, tzinfo=timezone.utc)),
+            get_budget_window_start("1y", datetime(2024, 1, 16, tzinfo=timezone.utc)),
             datetime(2024, 1, 15, tzinfo=timezone.utc),
         )
 
 
+@pytest.mark.parametrize(
+    "start,duration,days",
+    [
+        (datetime(2026, 1, 15, 12, tzinfo=timezone.utc), "1mo", 31),
+        (datetime(2026, 2, 10, 12, tzinfo=timezone.utc), "1mo", 28),
+        (datetime(2026, 1, 31, 12, tzinfo=timezone.utc), "1mo", 28),
+        (datetime(2028, 1, 31, 12, tzinfo=timezone.utc), "1mo", 29),
+        (datetime(2026, 12, 15, 12, tzinfo=timezone.utc), "1mo", 31),
+        (datetime(2026, 1, 15, 12, tzinfo=timezone.utc), "2mo", 59),
+    ],
+    ids=["january", "february", "clamped_to_february", "leap_february", "across_new_year", "two_months"],
+)
+def test_a_month_lasts_as_long_as_the_month_it_starts_in(start, duration, days):
+    assert duration_in_seconds_from(start, duration) == days * 86400
+
+
+@pytest.mark.parametrize("duration", ["45s", "30m", "1h", "1d", "7d", "2w", "30d", "daily", "monthly"])
+def test_fixed_length_units_do_not_depend_on_the_start(duration):
+    assert duration_in_seconds_from(datetime(2026, 2, 10, 12, tzinfo=timezone.utc), duration) == duration_in_seconds(
+        duration
+    )
+
+
+def test_a_month_starting_now_matches_duration_in_seconds():
+    now: Final = datetime(2026, 1, 31, 9, 30, 0, 250000, tzinfo=timezone.utc).astimezone()
+    with patch.object(duration_parser.time_module, "time", return_value=now.timestamp()):
+        assert duration_in_seconds("1mo") == duration_in_seconds_from(now, "1mo")
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("duration", ["12months", "12month"])
+def test_twelve_month_spellings_still_reset_without_annual_support(duration):
+    now = datetime(2026, 11, 16, 10, tzinfo=timezone.utc)
+    assert get_next_standardized_reset_time(duration, now, "UTC") == datetime(2026, 11, 17, tzinfo=timezone.utc)
