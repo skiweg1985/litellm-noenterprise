@@ -34,7 +34,7 @@ def connection_eligible(status):
 
 
 async def member_cooldowns(router, member_ids, *, include_credential_rejections=False):
-    rows = await router.cooldown_cache.async_get_active_cooldowns(
+    rows = await router.health().cooldowns.async_get_active_cooldowns(
         model_ids=member_ids, parent_otel_span=None
     )
     # Credential rejection is separately tied to the current token fingerprint;
@@ -57,8 +57,8 @@ async def hydrate_missing_parent(router, model):
     """Discover managed DB assignments, including a cached unmanaged conversion."""
     if not isinstance(model, str) or not model:
         return
-    name = router.get_model_from_alias(model=model) or model
-    cached = [d for d in router.model_list
+    name = router.registry().resolve(model, kind="alias") or model
+    cached = [d for d in router.registry().all()
               if d.get("model_name") == name or (d.get("model_info") or {}).get("id") == name]
     if cached and all((d.get("model_info") or {}).get(ASSIGNMENT) or
                       not (d.get("model_info") or {}).get("db_model") for d in cached):
@@ -70,6 +70,7 @@ async def hydrate_missing_parent(router, model):
     rows = await prisma_client.db.litellm_proxymodeltable.find_many(
         where={"OR": [{"model_name": name}, {"model_id": name}]}
     )
+    from litellm.router_api import ChangeSet
     from litellm.types.router import Deployment, LiteLLM_Params, ModelInfo
 
     for row in rows:
@@ -78,7 +79,7 @@ async def hydrate_missing_parent(router, model):
             continue
         # Register only the parent, then let normal native team/auth routing
         # select it. Ephemeral members never enter the public model inventory.
-        router.upsert_deployment(
+        router.apply(ChangeSet(upsert=[
             Deployment(
                 model_name=row.model_name,
                 litellm_params=LiteLLM_Params(**_params(row.litellm_params)),
@@ -91,12 +92,11 @@ async def hydrate_missing_parent(router, model):
                     }
                 ),
             )
-        )
+        ]))
 
 
 def _routing_group(router, name):
-    getter = getattr(router, "get_routing_group", None)
-    return getter(name) if callable(getter) and isinstance(name, str) else None
+    return router.registry().routing_group(name) if isinstance(name, str) else None
 
 
 def reaches(requested, own):
@@ -111,7 +111,7 @@ def reaches(requested, own):
 
     if llm_router is None:
         return False
-    target = llm_router.get_model_from_alias(model=requested) or requested
+    target = llm_router.registry().resolve(requested, kind="alias") or requested
     if target == own:
         return True
     group = _routing_group(llm_router, target)
@@ -231,7 +231,7 @@ def _one_routing_group(router, parents):
     order; other groups re-emit them under the group name.
     """
     names = {p["model_name"] for p in parents}
-    for group in (getattr(router, "routing_groups", None) or {}).values():
+    for group in router.registry().routing_groups().values():
         if names <= set(group.models) or names == {group.group_name}:
             return True
     return False

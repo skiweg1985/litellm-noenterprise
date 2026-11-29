@@ -347,7 +347,7 @@ class FakeProxy:
         self.upstream = upstream
         self.released = []
         self.log = FakeLog({"metadata": {}, "input_cost_per_second": 0.001})
-        self.llm_router = SimpleNamespace(get_model_list=lambda model_name: [DEPLOYMENT])
+        self.llm_router = SimpleNamespace(registry=lambda: SimpleNamespace(deployments=lambda model_name: [DEPLOYMENT]))
         self.llm_model_list = [DEPLOYMENT]
         proxy = self
 

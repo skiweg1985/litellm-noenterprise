@@ -145,6 +145,6 @@ async def visible_deployments(deployments, auth, management=False):
 async def hidden_models(router, auth):
     if router is None:
         return set()
-    rows = router.get_model_list() or []
+    rows = router.registry().deployments() or []
     visible = await visible_deployments(rows, auth)
     return {d["model_name"] for d in rows} - {d["model_name"] for d in visible}

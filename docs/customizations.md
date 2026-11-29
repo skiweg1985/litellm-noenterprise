@@ -20,6 +20,11 @@ where it lives, and which pull request introduced it.
   into these modules.
 - Changes to upstream files are ordinary commits on `main`. They are not
   vendor provenance and are not checked against the import manifest.
+- Extension modules read and change router state only through the router's
+  public accessors: `registry()`, `settings()`, `health()` and `apply()`.
+  LiteLLM 1.109.5 deprecates the older members such as `model_list`,
+  `cooldown_cache` and `get_model_list`, and plans to remove them. Test
+  doubles of the router follow the same accessors.
 
 List the current differences, excluding tests:
 

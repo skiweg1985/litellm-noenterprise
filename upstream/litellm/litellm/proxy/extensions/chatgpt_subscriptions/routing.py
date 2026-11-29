@@ -4,10 +4,10 @@ ASSIGNMENT = "subscription_assignment"
 
 def fixed_subscription_group(router, model):
     """Only persisted deployment metadata can disable cross-model fallbacks."""
-    model = router.model_group_alias.get(model, model)
+    model = router.registry().aliases().get(model, model)
     if isinstance(model, dict):
         model = model.get('model')
-    deployments = [item for item in router.model_list
+    deployments = [item for item in router.registry().all()
                    if item.get('model_name') == model or (item.get('model_info') or {}).get('id') == model]
     fixed = any(((item.get('model_info') or {}).get(ASSIGNMENT) or {}).get('mode') in ('fixed', 'priority', 'distribution') for item in deployments)
     if fixed and len(deployments) != 1:

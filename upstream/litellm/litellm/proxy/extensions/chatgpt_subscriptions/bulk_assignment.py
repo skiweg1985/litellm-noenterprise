@@ -125,7 +125,7 @@ async def preview(accounts, name):
         for row in rows
     ]
     stored_ids = {row.model_id for row in rows}
-    for deployment in llm_router.model_list if llm_router else []:
+    for deployment in llm_router.registry().all() if llm_router else []:
         info = deployment.get("model_info") or {}
         if info.get("id") not in stored_ids:
             candidates.append(

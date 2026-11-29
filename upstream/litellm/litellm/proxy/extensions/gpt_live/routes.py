@@ -195,7 +195,7 @@ async def authorize(proxy, auth, model):
         valid_token=auth,
         llm_router=proxy.llm_router,
     )
-    deployments = proxy.llm_router.get_model_list(model_name=model) or []
+    deployments = proxy.llm_router.registry().deployments(model) or []
     if not deployments or not all(is_azure(d) for d in deployments):
         raise LiveError(f"{model[:64]} is not an Azure GPT-Live model.")
 
