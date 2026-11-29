@@ -61,7 +61,7 @@ Introduced in #8.
 - The dashboard is rebuilt from source in the `Dockerfile`.
 - `router_strategy/complexity_router/config.py` and `complexity_router.py`
   reject `classifier_type: capability` with a clear error, because the
-  classifier is not part of the MIT-only selection.
+  classifier is not part of the source selection.
 - Repository tooling outside `upstream/`: `scripts/import_upstream.py`,
   `scripts/audit_source.py`, `scripts/audit_image.py`,
   `scripts/smoke_image.py`, `runtime/` (Python packaging, locked

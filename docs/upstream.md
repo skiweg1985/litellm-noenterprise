@@ -18,16 +18,39 @@ reviewed nested notices and explicit source headers. The import excludes:
 - `enterprise/` and its `litellm/proxy/enterprise` symlink;
 - the prebuilt dashboard, which is rebuilt from selected source;
 - old proxy-extras distribution archives and incidental test caches/archives;
-- the Apache-2.0 NVIDIA capability classifier, to keep this source selection MIT;
+- the Apache-2.0 NVIDIA capability classifier, excluded when the selection was
+  limited to MIT; the license rule below would now allow it after review;
 - unrelated source areas, including the separately Apache-licensed Terraform provider.
 
-Required MIT copyright and permission notices are retained. MIT-only describes
-the imported LiteLLM source selection. Normal third-party runtime dependencies
-retain their own open-source licenses; they are not all MIT.
+### License rule
+
+The selection excludes LiteLLM's enterprise code. Beyond that, it is not
+limited to MIT. Imported files may use MIT or another permissive open-source
+license, for example Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, or the
+SIL Open Font License 1.1 for fonts. Files stay excluded if they use a copyleft
+license (GPL, LGPL, AGPL, MPL, EUPL), a source-available license, or LiteLLM's
+enterprise license. Including such a file needs its own decision in a pull
+request.
+
+A license other than MIT is reviewed once, in the pull request that first imports
+it:
+
+1. Add its notice file and SHA-256 to `licenses` in `upstream/policy.json`.
+2. Make sure the image ships the license text under
+   `/usr/share/licenses/litellm-noenterprise`.
+3. Add it to the list below.
+
+Accepted licenses besides MIT: none in 1.106.6.
+
+All required copyright and permission notices are retained. Normal third-party
+runtime dependencies keep their own open-source licenses.
 
 A filename/notice scan is a regression check, not a substitute for reviewing a
-new release. The importer rejects a changed archive, changed notices, unfamiliar
-license files, non-MIT SPDX headers, and unreviewed links before writing files.
+new release. The importer rejects a changed archive, changed notices, license
+files missing from the policy, and unreviewed links before writing files. It also
+stops at every SPDX header other than MIT. Until `scripts/import_upstream.py`
+reads accepted identifiers from the policy, a permissive SPDX header needs a
+change to the importer.
 
 ## Reproduce the import
 
