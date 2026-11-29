@@ -1,12 +1,13 @@
 "use client";
 
-import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { parseAsString, useQueryStates } from "nuqs";
 import { useQueryClient } from "@tanstack/react-query";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
 import { useUISettings } from "@/app/(dashboard)/hooks/uiSettings/useUISettings";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { all_admin_roles, internalUserRoles } from "@/utils/roles";
 import { autoRouterCreationScope, canCreateModels } from "@/utils/modelPermissions";
 import BetaBadge from "@/components/BetaBadge";
@@ -28,20 +29,7 @@ import PriceDataPanel from "@/app/(dashboard)/models-and-endpoints/panels/PriceD
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type ModelTabSlug =
-  | "add"
-  | "auto-routers"
-  | "llm-credentials"
-  | "pass-through"
-  | "health"
-  | "retry-settings"
-  | "model-group-alias"
-  | "access-group-budgets"
-  | "price-data";
-
-const BASE_TAB_KEY = "all-models";
-const modelTabParser = parseAsStringLiteral([
-  BASE_TAB_KEY,
+const MODEL_TAB_SLUGS = [
   "add",
   "auto-routers",
   "llm-credentials",
@@ -51,7 +39,15 @@ const modelTabParser = parseAsStringLiteral([
   "model-group-alias",
   "access-group-budgets",
   "price-data",
-] as const).withDefault(BASE_TAB_KEY);
+] as const;
+
+type ModelTabSlug = (typeof MODEL_TAB_SLUGS)[number];
+
+const BASE_TAB_KEY = "all-models";
+
+const TAB_KEYS = [BASE_TAB_KEY, ...MODEL_TAB_SLUGS] as const;
+
+const PREFILL_URL_PARAMS = { provider: parseAsString, litellm_model: parseAsString };
 
 const TAB_LABELS: Record<ModelTabSlug, string> = {
   add: "Add Model",
@@ -100,7 +96,8 @@ export default function ModelsAndEndpointsPage() {
   const { modelId, teamId, close } = useModelDetailRouting();
   const { availableModelAccessGroups, allModelsOnProxy } = useModelDashboardData();
 
-  const [activeKey, setActiveKey] = useQueryState("tab", modelTabParser);
+  const [requestedTab, setRequestedTab] = useUrlTab(TAB_KEYS, BASE_TAB_KEY);
+  const [, setPrefillParams] = useQueryStates(PREFILL_URL_PARAMS);
   const [lastRefreshed, setLastRefreshed] = useState("");
 
   const isInternalUser = userRole && internalUserRoles.includes(userRole);
@@ -127,14 +124,27 @@ export default function ModelsAndEndpointsPage() {
       // effectiveSessionRole reports proxy_admin_viewer as "Admin", so isAdmin alone would show a
       // viewer these write-only panels; only the raw-role isViewOnly separates them. Health Status
       // stays: it is the bucket's one read view, and viewers keep read parity with admins.
-      ...(isAdmin && !isViewOnly ? (["llm-credentials", "pass-through"] as const) : []),
+      ...(!isViewOnly && (isAdmin || isInternalUser) ? (["llm-credentials"] as const) : []),
+      ...(isAdmin && !isViewOnly ? (["pass-through"] as const) : []),
       ...(isAdmin ? (["health"] as const) : []),
       ...(isAdmin && !isViewOnly
         ? (["retry-settings", "model-group-alias", "access-group-budgets", "price-data"] as const)
         : []),
     ],
-    [canCreate, canViewAutoRouters, isAdmin, isViewOnly],
+    [canCreate, canViewAutoRouters, isAdmin, isInternalUser, isViewOnly],
   );
+
+  const visibleKeys: readonly string[] = visibleSlugs.map((slug) => slug || BASE_TAB_KEY);
+  const activeKey = visibleKeys.includes(requestedTab) ? requestedTab : BASE_TAB_KEY;
+
+  const handleTabChange = (key: string) => {
+    const next = TAB_KEYS.find((tabKey) => tabKey === key);
+    if (next === undefined) {
+      return;
+    }
+    setRequestedTab(next);
+    void setPrefillParams({ provider: null, litellm_model: null });
+  };
 
   const allModelsLabel = isAdmin ? "Deployed Models" : "Your Models";
   const tabLabel = (slug: "" | ModelTabSlug): React.ReactNode => {
@@ -204,10 +214,7 @@ export default function ModelsAndEndpointsPage() {
             modelAccessGroups={availableModelAccessGroups}
           />
         ) : (
-          <Tabs
-            value={visibleSlugs.some((slug) => (slug || BASE_TAB_KEY) === activeKey) ? activeKey : BASE_TAB_KEY}
-            onValueChange={(value) => void setActiveKey(modelTabParser.parse(value) ?? BASE_TAB_KEY)}
-          >
+          <Tabs value={activeKey} onValueChange={handleTabChange}>
             <div className="flex min-w-0 flex-nowrap items-center gap-3 border-b">
               <div className="no-scrollbar scroll-fade-e -mb-1.5 min-w-0 flex-1 overflow-x-auto pb-1.5">
                 <TabsList variant="line" className="w-max justify-start">

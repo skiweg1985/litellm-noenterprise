@@ -2,7 +2,8 @@ import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, cast
@@ -1537,6 +1538,13 @@ async def test_new_user_default_teams_flow(mocker):
     persisted_user_row = mocker.MagicMock()
     persisted_user_row.teams = ["96fed65b-0182-4ff4-8429-2721cd7d42af"]
     mock_prisma_client.db.litellm_usertable.find_unique = mocker.AsyncMock(return_value=persisted_user_row)
+    mock_prisma_client.db.litellm_teamtable.find_many = mocker.AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                team_id="96fed65b-0182-4ff4-8429-2721cd7d42af", metadata={"team_member_budget_id": "team-budget"}
+            )
+        ]
+    )
 
     # Mock duplicate checks to pass
     async def mock_check_duplicate_user_email(*args, **kwargs):
@@ -1630,6 +1638,9 @@ async def test_new_user_default_teams_flow(mocker):
         assert team_call_kwargs["team_id"] == "96fed65b-0182-4ff4-8429-2721cd7d42af"
         assert team_call_kwargs["user_email"] == "test@example.com"
         assert team_call_kwargs["user_role"] == "user"
+        assert team_call_kwargs["max_budget_in_team"] is None, (
+            "the team already has a member budget, a private copy of the cap has no budget_duration and never resets"
+        )
 
         # Verify response structure
         assert response.user_id == "test-user-123"
@@ -2496,13 +2507,27 @@ async def test_user_max_budget_update_evicts_cached_user_on_every_worker(mocker:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("field", "new_limit"),
-    [("tpm_limit", 100), ("rpm_limit", 1), ("tpm_limit", None), ("rpm_limit", None)],
-    ids=["tpm_limit", "rpm_limit", "tpm_limit-cleared", "rpm_limit-cleared"],
+    ("field", "new_value"),
+    [
+        ("tpm_limit", 100),
+        ("rpm_limit", 1),
+        ("tpm_limit", None),
+        ("rpm_limit", None),
+        ("models", ["model-fir"]),
+        ("user_role", LitellmUserRoles.INTERNAL_USER_VIEW_ONLY.value),
+    ],
+    ids=[
+        "tpm_limit",
+        "rpm_limit",
+        "tpm_limit-cleared",
+        "rpm_limit-cleared",
+        "models",
+        "user_role",
+    ],
 )
 @pytest.mark.parametrize("all_users", [False, True], ids=["single-user", "bulk-all-users"])
-async def test_user_rate_limit_update_reaches_cached_user_on_every_worker(
-    mocker: MockerFixture, field: str, new_limit: int | None, all_users: bool
+async def test_user_update_reaches_cached_user_on_every_worker(
+    mocker: MockerFixture, field: str, new_value: object, all_users: bool
 ) -> None:
     from litellm.proxy._types import LiteLLM_UserTable
     from litellm.proxy.auth.auth_checks import get_user_object
@@ -2560,16 +2585,25 @@ async def test_user_rate_limit_update_reaches_cached_user_on_every_worker(
             self.update_data_payload = data
             return {"user_id": user_id, "data": self.updated_user}
 
-    saved_user: Final = LiteLLM_UserTable(user_id="user-spruce", tpm_limit=100000, rpm_limit=1000)
-    updated_user: Final = saved_user.model_copy(update={field: new_limit})
-    old_limit: Final = 100000 if field == "tpm_limit" else 1000
+    saved_user: Final = LiteLLM_UserTable(
+        user_id="user-spruce",
+        tpm_limit=100000,
+        rpm_limit=1000,
+        models=["model-spruce"],
+        user_role=LitellmUserRoles.INTERNAL_USER.value,
+    )
+    updated_user: Final = saved_user.model_copy(update={field: new_value})
+    old_value: Final = saved_user.model_dump()[field]
+    assert old_value != new_value
 
     prisma_client: Final = _PrismaClientMock(
         db=_DatabaseMocks(
             litellm_usertable=_UserTableMocks(
                 find_first=mocker.AsyncMock(return_value=saved_user),
                 find_unique=mocker.AsyncMock(return_value=updated_user),
-                find_many=mocker.AsyncMock(return_value=[saved_user]),
+                find_many=mocker.AsyncMock(
+                    return_value=[*(LiteLLM_UserTable(user_id=f"user-pine-{index}") for index in range(50)), saved_user]
+                ),
                 update_many=mocker.AsyncMock(return_value=1),
             )
         ),
@@ -2614,28 +2648,28 @@ async def test_user_rate_limit_update_reaches_cached_user_on_every_worker(
         user_id_upsert=False,
     )
     assert handling_user_before is not None
-    assert handling_user_before.model_dump()[field] == old_limit
+    assert handling_user_before.model_dump()[field] == old_value
     assert other_user_before is not None
-    assert other_user_before.model_dump()[field] == old_limit
+    assert other_user_before.model_dump()[field] == old_value
 
     admin: Final = UserAPIKeyAuth(user_id="admin-spruce", user_role=LitellmUserRoles.PROXY_ADMIN)
     if all_users:
         await bulk_user_update(
             data=BulkUpdateUserRequest(
                 all_users=True,
-                user_updates=UpdateUserRequestNoUserIDorEmail.model_validate({field: new_limit}),
+                user_updates=UpdateUserRequestNoUserIDorEmail.model_validate({field: new_value}),
             ),
             user_api_key_dict=admin,
             litellm_changed_by=None,
         )
-        prisma_client.db.litellm_usertable.update_many.assert_awaited_once_with(where={}, data={field: new_limit})
+        prisma_client.db.litellm_usertable.update_many.assert_awaited_once_with(where={}, data={field: new_value})
     else:
         await user_update(
-            data=UpdateUserRequest.model_validate({"user_id": saved_user.user_id, field: new_limit}),
+            data=UpdateUserRequest.model_validate({"user_id": saved_user.user_id, field: new_value}),
             user_api_key_dict=admin,
         )
         assert prisma_client.update_data_payload is not None
-        assert prisma_client.update_data_payload[field] == new_limit
+        assert prisma_client.update_data_payload[field] == new_value
 
     remote_subscriber: Final = AuthCacheInvalidationSubscriber(
         redis_cache=cast("RedisCache", _FakeRedisCache()),
@@ -2659,10 +2693,10 @@ async def test_user_rate_limit_update_reaches_cached_user_on_every_worker(
         user_id_upsert=False,
     )
     assert handling_user_after is not None
-    assert handling_user_after.model_dump()[field] == new_limit
+    assert handling_user_after.model_dump()[field] == new_value
     assert other_user_after is not None
-    assert other_user_after.model_dump()[field] == new_limit, (
-        "another worker still enforces the old limit; the update was never broadcast"
+    assert other_user_after.model_dump()[field] == new_value, (
+        "another worker still serves the old user row; the update was never broadcast"
     )
 
 
@@ -2806,6 +2840,17 @@ async def test_get_user_daily_activity_rejects_service_account_caller(monkeypatc
     mock_get_daily.assert_not_called()
 
 
+def _serve_locked_user_delete(prisma_client: MagicMock, *users: object) -> None:
+    @asynccontextmanager
+    async def tx(*, timeout: object = None) -> AsyncIterator[MagicMock]:
+        yield prisma_client.db
+
+    prisma_client.tx = tx
+    prisma_client.db.query_raw = AsyncMock(return_value=[])
+    prisma_client.db.litellm_usertable.find_many = AsyncMock(return_value=list(users))
+    prisma_client.db.litellm_teammembership.find_many = AsyncMock(return_value=[])
+
+
 @pytest.mark.asyncio
 async def test_delete_user_cleans_up_created_by_invitation_links(mocker):
     """
@@ -2858,6 +2903,7 @@ async def test_delete_user_cleans_up_created_by_invitation_links(mocker):
     mock_prisma_client.db.litellm_usertable.delete_many = mocker.AsyncMock(
         return_value=1
     )
+    _serve_locked_user_delete(mock_prisma_client, mock_user_row)
 
     mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
 
@@ -2947,6 +2993,7 @@ async def test_delete_user_evicts_jwt_key_mapping_cache_of_its_keys(mocker):
     mock_prisma_client.db.litellm_organizationmembership.delete_many = mocker.AsyncMock(return_value=0)
     mock_prisma_client.db.litellm_teammembership.delete_many = mocker.AsyncMock(return_value=0)
     mock_prisma_client.db.litellm_usertable.delete_many = mocker.AsyncMock(return_value=1)
+    _serve_locked_user_delete(mock_prisma_client, user_row)
 
     mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)  # test-quality-ok: substitute the database dependency
     mocker.patch("litellm.proxy.proxy_server.user_api_key_cache", cache)  # test-quality-ok: exercise a real isolated cache
@@ -3499,7 +3546,7 @@ async def test_user_info_v2_response_shape(mocker):
     # these two, so dropping them makes a save replace the user's budgets.
     assert response_dict["model_max_budget"] == {"gpt-3.5-turbo": {"budget_limit": 5.0, "time_period": "30d"}}
     assert response_dict["model_max_budget_usage"] == {
-        "gpt-3.5-turbo": {"current_spend": 0.0, "budget_limit": 5.0, "time_period": "30d"}
+        "gpt-3.5-turbo": {"current_spend": 0.0, "budget_limit": 5.0, "time_period": "30d", "budget_reset_at": None}
     }
 
     # Verify teams is a list of strings (team IDs), not team objects
@@ -4103,18 +4150,36 @@ async def test_resolve_user_email_metadata_skips_db_when_no_user_ids(mocker):
     find_many.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("teams_are_defaults", "team_metadata", "expected_max_budget_in_team"),
+    [
+        pytest.param(True, {"team_member_budget_id": "team-budget"}, None, id="default-team-with-a-member-budget"),
+        pytest.param(True, {}, 25.0, id="default-team-without-a-member-budget"),
+        pytest.param(False, {"team_member_budget_id": "team-budget"}, 25.0, id="team-named-in-the-request"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_add_new_user_to_default_team_propagates_max_budget_in_team(mocker):
-    """A configured per-member budget on a default team must reach the membership
-    write; dropping it means the member is unlimited within the team budget."""
+async def test_add_new_user_to_default_team_only_drops_the_cap_the_team_member_budget_already_holds(
+    mocker: MockerFixture,
+    teams_are_defaults: bool,
+    team_metadata: dict[str, str],
+    expected_max_budget_in_team: float | None,
+) -> None:
+    """A private copy of a default team's cap has no budget_duration and never resets, so the member
+    joins on the team's member budget when it exists. A cap with no team budget behind it, or one the
+    caller asked for in /user/new, must still reach the membership write."""
     from litellm.proxy._types import NewUserRequestTeam
     from litellm.proxy.management_endpoints.internal_user_endpoints import (
         add_new_user_to_default_team,
     )
 
-    mock_add = mocker.patch(
+    mock_add: Final = mocker.patch(
         "litellm.proxy.management_endpoints.internal_user_endpoints._add_user_to_team",
         new_callable=mocker.AsyncMock,
+    )
+    prisma_client: Final = mocker.MagicMock()
+    prisma_client.db.litellm_teamtable.find_many = mocker.AsyncMock(
+        return_value=[SimpleNamespace(team_id="budgeted-team", metadata=team_metadata)]
     )
 
     await add_new_user_to_default_team(
@@ -4125,11 +4190,12 @@ async def test_add_new_user_to_default_team_propagates_max_budget_in_team(mocker
             NewUserRequestTeam(team_id="budgeted-team", max_budget_in_team=25.0, user_role="admin"),
             NewUserRequestTeam(team_id="uncapped-team"),
         ],
-        prisma_client=mocker.MagicMock(),
+        prisma_client=prisma_client,
+        teams_are_defaults=teams_are_defaults,
     )
 
-    calls = {c.kwargs["team_id"]: c.kwargs for c in mock_add.call_args_list}
-    assert calls["budgeted-team"]["max_budget_in_team"] == 25.0
+    calls: Final = {c.kwargs["team_id"]: c.kwargs for c in mock_add.call_args_list}
+    assert calls["budgeted-team"]["max_budget_in_team"] == expected_max_budget_in_team
     assert calls["budgeted-team"]["user_role"] == "admin"
     assert calls["uncapped-team"]["max_budget_in_team"] is None
 
@@ -4156,6 +4222,65 @@ async def test_add_new_user_to_default_team_string_teams_have_no_member_budget(m
 
     assert mock_add.call_args.kwargs["max_budget_in_team"] is None
     assert mock_add.call_args.kwargs["team_id"] == "string-team"
+
+
+@pytest.mark.asyncio
+async def test_add_new_user_to_default_team_joins_teams_in_the_order_given_and_past_a_failing_team(
+    mocker: MockerFixture,
+) -> None:
+    from litellm.proxy.management_endpoints.internal_user_endpoints import (
+        add_new_user_to_default_team,
+    )
+
+    requested: Final = ("team-zeta", "team-broken", "team-mu", "team-alpha")
+    seconds_per_team: Final = {"team-zeta": 0.03, "team-broken": 0.0, "team-mu": 0.02, "team-alpha": 0.0}
+    finished: Final = mocker.MagicMock()
+
+    async def join_team(*, team_id: str, **_: object) -> None:
+        await asyncio.sleep(seconds_per_team[team_id])
+        if team_id == "team-broken":
+            raise RuntimeError("team row locked")
+        finished(team_id)
+
+    mocker.patch(
+        "litellm.proxy.management_endpoints.internal_user_endpoints._add_user_to_team",
+        side_effect=join_team,
+    )
+
+    await add_new_user_to_default_team(
+        user_id="scim-user",
+        user_email=None,
+        user_api_key_dict=UserAPIKeyAuth(user_role=LitellmUserRoles.PROXY_ADMIN),
+        teams=list(requested),
+        prisma_client=mocker.MagicMock(),
+    )
+
+    assert [call.args[0] for call in finished.call_args_list] == ["team-zeta", "team-mu", "team-alpha"]
+
+
+@pytest.mark.asyncio
+async def test_add_new_user_to_default_team_rejects_an_invalid_team_before_joining_any(
+    mocker: MockerFixture,
+) -> None:
+    from litellm.proxy.management_endpoints.internal_user_endpoints import (
+        add_new_user_to_default_team,
+    )
+
+    join_team: Final = mocker.patch(
+        "litellm.proxy.management_endpoints.internal_user_endpoints._add_user_to_team",
+        new_callable=mocker.AsyncMock,
+    )
+
+    with pytest.raises(ValueError, match="Invalid team type"):
+        await add_new_user_to_default_team(
+            user_id="new-user",
+            user_email=None,
+            user_api_key_dict=UserAPIKeyAuth(user_role=LitellmUserRoles.PROXY_ADMIN),
+            teams=["team-zeta", {"team_id": "team-mu"}],
+            prisma_client=mocker.MagicMock(),
+        )
+
+    join_team.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -4253,6 +4378,34 @@ async def test_get_user_info_for_proxy_admin_validates_keys_and_teams():
     returned_key = result.keys[0]
     assert returned_key["team_id"] == "team-a"
     assert returned_key["models"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw_rows",
+    [
+        [{"teams": None, "keys": "sk-row-content-must-not-leak"}],
+        [{"teams": None, "keys": ["sk-row-content-must-not-leak"]}],
+    ],
+)
+async def test_get_user_info_for_proxy_admin_errors_do_not_echo_row_content(raw_rows):
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from pydantic import ValidationError
+
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.management_endpoints.internal_user_endpoints import (
+        _get_user_info_for_proxy_admin,
+    )
+
+    mock_prisma_client = MagicMock()
+    mock_prisma_client.db.query_raw = AsyncMock(return_value=raw_rows)
+
+    with patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client):
+        with pytest.raises(ValidationError) as exc_info:
+            await _get_user_info_for_proxy_admin(user_api_key_dict=UserAPIKeyAuth(user_id=None))
+
+    assert "sk-row-content-must-not-leak" not in str(exc_info.value)
 
 
 def _object_permission_mocks(mocker, existing_object_permission_id=None):
@@ -4907,6 +5060,7 @@ async def test_delete_user_evicts_cached_user_rows(mocker: MockerFixture) -> Non
     prisma_client.db.litellm_organizationmembership.delete_many = mocker.AsyncMock(return_value=0)
     prisma_client.db.litellm_teammembership.delete_many = mocker.AsyncMock(return_value=0)
     prisma_client.db.litellm_usertable.delete_many = mocker.AsyncMock(return_value=1)
+    _serve_locked_user_delete(prisma_client, deleted)
     mocker.patch("litellm.proxy.proxy_server.prisma_client", prisma_client)  # test-quality-ok: substitute the database dependency
     cache: Final = UserApiKeyCache()
     for row in (deleted, survivor):
@@ -4932,7 +5086,7 @@ _DB_OUTAGE_503_BODY: Final = {
     "error": {
         "message": "Service Unavailable, the authentication database is temporarily unreachable. Please retry shortly.",
         "type": "no_db_connection",
-        "param": "None",
+        "param": None,
         "code": "503",
     }
 }
@@ -5079,16 +5233,17 @@ async def test_delete_user_writes_deleted_audit_log_for_user_keys(mocker):
     mock_prisma_client.db.litellm_teammembership.delete_many = mocker.AsyncMock(return_value=0)
     mock_prisma_client.db.litellm_jwtkeymapping.find_many = mocker.AsyncMock(return_value=[])
     mock_prisma_client.db.litellm_usertable.delete_many = mocker.AsyncMock(return_value=1)
+    _serve_locked_user_delete(mock_prisma_client, mock_user_row)
 
     mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
     mocker.patch("litellm.store_audit_logs", True)
     captured: Final[list] = []
 
-    async def _capture(request_data):
-        captured.append(request_data)
+    async def _capture(rows):
+        captured.extend(rows)
 
     mocker.patch(
-        "litellm.proxy.management_helpers.audit_logs.create_audit_log_for_update",
+        "litellm.proxy.management_helpers.audit_logs.create_audit_logs_for_updates",
         new=_capture,
     )
 
@@ -5172,3 +5327,18 @@ async def test_user_update_without_password_revokes_nothing(_admin_prisma, mocke
     await _update_single_user_helper(user_request=user_request, user_api_key_dict=admin_caller)
 
     revoke_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_user_update_reports_a_bad_budget_duration_as_a_request_error_not_an_auth_error(_admin_prisma: MagicMock) -> None:
+    from litellm.proxy.management_endpoints.internal_user_endpoints import user_update
+
+    with pytest.raises(ProxyException) as exc_info:
+        await user_update(
+            data=UpdateUserRequest(user_id="target-user", budget_duration="not-a-duration"),
+            user_api_key_dict=UserAPIKeyAuth(user_id="admin-1", user_role=LitellmUserRoles.PROXY_ADMIN),
+        )
+
+    assert (exc_info.value.code, exc_info.value.type) == ("400", "invalid_request_error")
+    assert "Invalid budget_duration" in exc_info.value.message
+    assert "Authentication Error" not in exc_info.value.message
