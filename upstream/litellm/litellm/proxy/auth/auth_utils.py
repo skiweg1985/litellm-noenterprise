@@ -344,12 +344,17 @@ _TRANSCRIPTION_SESSION_ROUTES: Final[frozenset[str]] = frozenset(
 )
 _TRANSCRIPTION_SESSION_FIELDS: Final[frozenset[str]] = frozenset(("client_secret",))
 _TOKEN_INTROSPECTION_ROUTE: Final = "/introspect"
+# The native OIDC settings form stores the identity provider's client secret.
+_OIDC_SETTINGS_ROUTE: Final = "/oidc/settings"
+_OIDC_SETTINGS_FIELDS: Final[frozenset[str]] = frozenset(("client_secret",))
 _BANNED_PARAMS_ALLOWED_IN_METADATA: Final[frozenset[str]] = frozenset(_AZURE_ENTRA_CREDENTIAL_PARAMS)
 
 
 def _entra_params_owned_by_route(route: str | None) -> frozenset[str]:
     if route in _TRANSCRIPTION_SESSION_ROUTES:
         return _TRANSCRIPTION_SESSION_FIELDS
+    if route == _OIDC_SETTINGS_ROUTE:
+        return _OIDC_SETTINGS_FIELDS
     if route_manages_mcp_servers(route) or route == _TOKEN_INTROSPECTION_ROUTE:
         return _MCP_OAUTH_CLIENT_FORM_FIELDS
     return frozenset()

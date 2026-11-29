@@ -110,6 +110,9 @@ Introduced in #28 (settings), #31 (linking) and #33 (Entra preset).
   `user_api_key_auth.py`, `proxy_server.py`,
   `discovery_endpoints/ui_discovery_endpoints.py`,
   `management_endpoints/internal_user_endpoints.py`.
+- `proxy/auth/auth_utils.py`: since 1.109.5 the request body check rejects
+  `client_secret` outside listed routes. `PUT /oidc/settings` is listed, so the
+  settings form can store the identity provider's client secret.
 
 ## Personal MCP connections
 
@@ -212,6 +215,9 @@ Hooks in upstream files:
   `proxy/spend_tracking/spend_management_endpoints.py`,
   `spend_tracking_utils.py`, `types/utils.py`, `proxy/_types.py`.
 - Model management: `proxy/management_endpoints/model_management_endpoints.py`.
+  Since 1.109.5 `PatchModelRequest` is frozen; the subscription check returns
+  a normalized copy, and the PATCH route authorizes the submitted parameters
+  before it uses that copy.
 - Dashboard: **ChatGPT subscriptions** page and usage page
   (`app/(dashboard)/chatgpt-subscriptions/`), `components/subscriptions/`,
   subscription fields in the native model forms (`AddModelForm.tsx`,

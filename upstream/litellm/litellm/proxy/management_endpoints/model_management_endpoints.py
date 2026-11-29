@@ -1690,28 +1690,28 @@ async def patch_model_record(
             )
 
         removals: Final = _param_keys_to_remove(patch_data)
-        incoming_params: Final = (
-            updateLiteLLMParams.model_validate(
-                {
-                    **(patch_data.litellm_params.model_dump(exclude_unset=True) if patch_data.litellm_params else {}),
-                    **dict.fromkeys(removals),
-                }
+
+        def with_removals(params: updateLiteLLMParams | None) -> updateLiteLLMParams | None:
+            if not removals:
+                return params
+            return updateLiteLLMParams.model_validate(
+                {**(params.model_dump(exclude_unset=True) if params else {}), **dict.fromkeys(removals)}
             )
-            if removals
-            else patch_data.litellm_params
-        )
+
         remaining_params: Final = db_model.litellm_params.model_copy(update=dict.fromkeys(removals))
         write_authorization: Final = await ModelManagementAuthChecks.can_user_make_model_call(
             model_params=db_model,
             user_api_key_dict=user_api_key_dict,
             prisma_client=prisma_client,
             premium_user=premium_user,
-            incoming_params=submitted_litellm_params(incoming_params),
+            incoming_params=submitted_litellm_params(with_removals(patch_data.litellm_params)),
             member_operation="update",
             incoming_model_params=patch_data,
         )
         member_write: Final = write_authorization if isinstance(write_authorization, MemberAutoRouterWrite) else None
-        await validate_model_assignment(patch_data, user_api_key_dict, db_model, llm_router)
+        # Subscription models are normalized after authorization; later checks and the write use the result.
+        patch_data = await validate_model_assignment(patch_data, user_api_key_dict, db_model, llm_router)
+        incoming_params: Final = with_removals(patch_data.litellm_params)
         member_marker: Final = (
             False
             if db_model.model_info.member_auto_router and STRATEGY_ROUTER_PARAM_FIELDS.intersection(removals)
@@ -3136,7 +3136,7 @@ async def add_new_model(
         )
         member_write: Final = write_authorization if isinstance(write_authorization, MemberAutoRouterWrite) else None
         from litellm.proxy.proxy_server import llm_router
-        await validate_model_assignment(model_params, user_api_key_dict, router=llm_router)
+        model_params = await validate_model_assignment(model_params, user_api_key_dict, router=llm_router)
 
         _reject_non_admin_blocked_flag_on_create(model_params.blocked, user_api_key_dict)
 
@@ -3342,7 +3342,7 @@ async def update_model(
             incoming_model_params=model_params,
         )
         member_write: Final = write_authorization if isinstance(write_authorization, MemberAutoRouterWrite) else None
-        await validate_model_assignment(model_params, user_api_key_dict, deployment, llm_router)
+        model_params = await validate_model_assignment(model_params, user_api_key_dict, deployment, llm_router)
 
         ModelManagementAuthChecks.can_user_attach_credential(
             litellm_params=model_params.litellm_params,
