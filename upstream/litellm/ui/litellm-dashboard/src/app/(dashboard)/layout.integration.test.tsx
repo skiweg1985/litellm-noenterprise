@@ -72,7 +72,7 @@ beforeEach(() => {
         case "/organization/list":
           return Response.json([]);
         case "/health/readiness/details":
-          return Response.json({ status: "healthy" });
+          return Response.json({ status: "healthy", litellm_version: "1.109.5" });
         case "/health/deployment_warnings":
           return Response.json(deploymentWarnings);
         case "/health/license": {
@@ -103,7 +103,7 @@ beforeEach(() => {
         case "/get/user_banner":
           return Response.json({ enabled: false, message: "", severity: "info" });
         case "/get/latest_release_info": {
-          const release = { version: "", release_url: "", bug_fixes: 0, new_features: 0, other_updates: 0 };
+          const release = { version: "99.0.0", release_url: "", bug_fixes: 0, new_features: 0, other_updates: 0 };
           return Response.json(release);
         }
         case "/public/litellm_blog_posts":
@@ -135,6 +135,27 @@ describe("dashboard overlay boundaries", () => {
     expect(await screen.findByRole("heading", { name: "Gateway page" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open navigation" })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
+  });
+
+  it("should show no upstream upgrade notice and look up no release", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <AuthProvider>
+        <Layout>
+          <h1>Gateway page</h1>
+        </Layout>
+      </AuthProvider>,
+    );
+
+    const [bell] = await screen.findAllByRole("button", { name: /^Notifications/ });
+    await user.click(bell);
+    expect(await screen.findByRole("article", { name: "LiteLLM Auto Router" })).toBeVisible();
+    expect(screen.queryByText(/v99\.0\.0/)).not.toBeInTheDocument();
+    const paths = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => new URL(input instanceof Request ? input.url : String(input), "http://localhost"))
+      .map(({ pathname }) => pathname);
+    expect(paths).not.toContain("/get/latest_release_info");
   });
 
   it.each([

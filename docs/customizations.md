@@ -307,12 +307,13 @@ Introduced in #45 (spec #44).
 
 ## Removed upstream features
 
-- #46 (issue #42): no upgrade banner. Upstream's banner pointed to BerriAI
+- #46 (issue #42): no upgrade notice. Upstream's notice points to BerriAI
   releases, which this distribution receives only through the reviewed vendor
-  import, and every proxy asked the GitHub releases API for them without
-  authentication. `app/(dashboard)/layout.tsx` no longer renders
-  `UpgradeBanner`, and `proxy/proxy_server.py` no longer registers
-  `/get/latest_release_info`. `components/UpgradeBanner.tsx`, its hook and
+  import, and every proxy fetches release data from the upstream changelog and
+  the GitHub API. `components/Navbar/NotificationsBell/NotificationsBell.tsx`
+  (the upgrade banner's successor since 1.109.5) no longer looks up a release,
+  and `proxy/proxy_server.py` no longer registers `/get/latest_release_info`.
+  The `useLatestReleaseInfo` hook and
   `ui_crud_endpoints/latest_release_endpoints.py` stay unused in the tree to
   keep upstream merges small.
 

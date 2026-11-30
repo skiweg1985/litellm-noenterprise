@@ -1,4 +1,4 @@
-"""The proxy offers no upstream release lookup and asks GitHub for nothing; no network."""
+"""The proxy offers no upstream release lookup and fetches no release data; no network."""
 import unittest
 from unittest.mock import patch
 
@@ -9,7 +9,10 @@ class UpgradeBannerRemovedTests(unittest.TestCase):
     def test_release_lookup_is_not_registered(self):
         from litellm.proxy.proxy_server import app
 
-        self.assertNotIn(PATH, {getattr(route, "path", None) for route in app.routes})
+        # app.routes nests included routers, so it does not list their paths.
+        paths = app.openapi()["paths"]
+        self.assertIn("/key/generate", paths)
+        self.assertNotIn(PATH, paths)
 
     def test_request_makes_no_outbound_call(self):
         from fastapi.testclient import TestClient
