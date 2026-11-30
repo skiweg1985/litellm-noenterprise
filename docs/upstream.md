@@ -198,24 +198,24 @@ upstream commit and can be newer than the imported release:
 
 - `model_prices_and_context_window.json`: the shipped catalog.
 - `source.json`: the upstream commit and the SHA-256 of both files.
-- `approvals.json`: accepted price changes, each bound to model, field, old
-  value and new value.
 
 The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so the proxy loads no other
 catalog. A catalog change takes effect with the next image.
 
 `scripts/update_model_catalog.py` applies these rules:
 
-- New and changed entries are taken over. Entries that upstream removed keep
-  their last state.
-- An entry keeps its previous state if one of its prices disappears, becomes 0,
-  starts from 0, or changes by more than a factor of 2. A new entry with a price
-  above 0.001 USD per token is left out. The report and the output list these
-  changes; add them to `approvals.json` to accept them.
+- New and changed entries are taken over, including every price change. Prices are
+  not reviewed one by one. The report lists unusual changes: a price disappears,
+  becomes 0, starts from 0, or changes by more than a factor of 2.
+- Entries that upstream removed keep their last state, so a deployment in use
+  does not lose its price.
+- The run stops if more than 5 percent of the known entries have unusual price
+  changes, for example after a unit mistake. `--allow-mass-change` accepts them.
 - Entries with `alias_of` are left out because 1.109.5 cannot resolve them.
 - `fallback_generalizations` stays at the state of the imported release: these
   rules change request behavior.
-- Invalid input stops the run before any file is written.
+- Invalid input, or a catalog with fewer than 95 percent of the previous entries,
+  stops the run before any file is written.
 
 Update the catalog with the upstream commit to use:
 
@@ -224,12 +224,6 @@ revision=<full upstream commit>
 curl -fL "https://raw.githubusercontent.com/BerriAI/litellm/$revision/model_prices_and_context_window.json" -o /tmp/model-catalog.json
 python3 scripts/update_model_catalog.py --upstream /tmp/model-catalog.json --revision "$revision" --previous catalog/model_prices_and_context_window.json --report /tmp/model-catalog-report.json
 python3 -m unittest discover -s tests/baseline -v
-```
-
-An accepted change in `approvals.json` looks like this:
-
-```json
-{"approvals": [{"model": "azure/example", "field": "input_cost_per_token", "old": 1e-06, "new": 3e-06}]}
 ```
 
 Run the update after importing a new release as well. `tests/baseline` fails while

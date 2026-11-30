@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RULES_KEY = 'fallback_generalizations'
 META_KEYS = {RULES_KEY, 'sample_spec'}
-MAX_FACTOR = 2
-MAX_NEW_TOKEN_PRICE = 1e-3
+UNUSUAL_FACTOR = 2
+MAX_UNUSUAL = 0.05
 MIN_SIZE = 0.95
 
 
@@ -92,79 +92,44 @@ def validate(catalog, name):
                 raise CatalogError(f'{name}: {model} has a non-numeric price in {path}')
 
 
-def suspicious(old, new):
-    """Price changes of one entry that need an approval: [(field, old, new)]."""
-    before, after = prices(old), prices(new)
-    result = []
-    for path, value in before.items():
-        if not is_number(value):
-            if after.get(path) != value:
-                result.append((path, value, after.get(path)))
-            continue
+def is_unusual(old, new):
+    """Whether a price disappears, becomes 0, starts from 0, or changes by more than UNUSUAL_FACTOR."""
+    after = prices(new)
+    for path, value in prices(old).items():
         current = after.get(path)
-        if not is_number(current):
-            result.append((path, value, current))
-        elif value != current and not (value and current and 1 / MAX_FACTOR <= current / value <= MAX_FACTOR):
-            result.append((path, value, current))
-    # A new price inside an existing tiered or off-peak price changes its structure.
-    for path in after.keys() - before.keys():
-        root = path.replace('[', '.').split('.', 1)[0]
-        if path != root and any(known == root or known.startswith((root + '.', root + '[')) for known in before):
-            result.append((path, None, after[path]))
-    return sorted(result, key=lambda change: change[0])
+        if not is_number(value) or value == current:
+            continue
+        if not is_number(current) or not value or not current:
+            return True
+        if not 1 / UNUSUAL_FACTOR <= current / value <= UNUSUAL_FACTOR:
+            return True
+    return False
 
 
-def excessive(entry):
-    return sorted((path, None, value) for path, value in prices(entry).items()
-                  if '_per_token' in path and is_number(value) and value > MAX_NEW_TOKEN_PRICE)
-
-
-def build(upstream, previous, release, approvals):
+def build(upstream, previous, release, allow_mass_change=False):
     for name, catalog in (('upstream', upstream), ('previous', previous), ('release', release)):
         validate(catalog, name)
     count = lambda catalog: sum(1 for model in catalog if model not in META_KEYS)
     if count(upstream) < MIN_SIZE * count(previous):
         raise CatalogError(f'upstream has {count(upstream)} entries, previous has {count(previous)}')
-    approved = {(item['model'], item['field'], json.dumps(item['old']), json.dumps(item['new'])) for item in approvals}
-
-    def unapproved(model, changes):
-        return [change for change in changes
-                if (model, change[0], json.dumps(change[1]), json.dumps(change[2])) not in approved]
-
-    catalog = {}
-    report = {'added': [], 'changed_prices': [], 'kept': [], 'skipped_aliases': [], 'held': []}
-    for model, entry in upstream.items():
-        old = previous.get(model)
-        if model == RULES_KEY:
-            continue
-        if 'alias_of' in entry:
-            report['skipped_aliases'].append(model)
-            continue
-        if model in META_KEYS:
-            catalog[model] = entry
-            continue
-        open_changes = unapproved(model, excessive(entry) if old is None else suspicious(old, entry))
-        if open_changes:
-            report['held'] += [{'model': model, 'field': field, 'old': before, 'new': after}
-                               for field, before, after in open_changes]
-            if old is not None:
-                catalog[model] = old
-            continue
-        catalog[model] = entry
-        if old is None:
-            report['added'].append(model)
-        elif prices(old) != prices(entry):
-            report['changed_prices'].append(model)
+    catalog = {model: entry for model, entry in upstream.items() if model != RULES_KEY and 'alias_of' not in entry}
+    models = [model for model in catalog if model not in META_KEYS]
+    known = [model for model in models if model in previous]
+    unusual = sorted(model for model in known if is_unusual(previous[model], catalog[model]))
+    report = {
+        'added': sorted(model for model in models if model not in previous),
+        'changed_prices': sorted(model for model in known if prices(previous[model]) != prices(catalog[model])),
+        'unusual_prices': unusual,
+        'kept': sorted(model for model in previous if model not in upstream and model not in META_KEYS),
+        'skipped_aliases': sorted(model for model, entry in upstream.items() if 'alias_of' in entry),
+    }
+    if len(unusual) > MAX_UNUSUAL * len(known) and not allow_mass_change:
+        raise CatalogError(f'{len(unusual)} of {len(known)} known entries have unusual price changes')
     for model, entry in previous.items():
         if model not in catalog and model != RULES_KEY:
             catalog[model] = entry
-            if model not in upstream:
-                report['kept'].append(model)
     if RULES_KEY in release:
         catalog[RULES_KEY] = release[RULES_KEY]
-    for names in ('added', 'changed_prices', 'kept', 'skipped_aliases'):
-        report[names].sort()
-    report['held'].sort(key=lambda item: (item['model'], item['field']))
     return catalog, report
 
 
@@ -177,17 +142,17 @@ def main():
                         help='catalog of the imported release; its rules are kept')
     parser.add_argument('--catalog', type=Path, default=Path('catalog'), help='directory to write to')
     parser.add_argument('--report', type=Path, help='write the report as JSON')
+    parser.add_argument('--allow-mass-change', action='store_true',
+                        help='accept unusual price changes in many entries')
     args = parser.parse_args()
     if len(args.revision) != 40 or set(args.revision) - set('0123456789abcdef'):
         parser.error('revision must be a full commit hash')
     try:
         source = args.upstream.read_bytes()
-        approvals_file = args.catalog / 'approvals.json'
-        approvals = decode(approvals_file.read_bytes(), 'approvals')['approvals'] if approvals_file.exists() else []
         catalog, report = build(decode(source, 'upstream'), decode(args.previous.read_bytes(), 'previous'),
-                                decode(args.release.read_bytes(), 'release'), approvals)
-    except (CatalogError, OSError, KeyError, TypeError) as error:
-        parser.error(str(error) if not isinstance(error, (KeyError, TypeError)) else f'approvals: malformed entry: {error}')
+                                decode(args.release.read_bytes(), 'release'), args.allow_mass_change)
+    except (CatalogError, OSError) as error:
+        parser.error(str(error))
     data = encode(catalog)
     args.catalog.mkdir(parents=True, exist_ok=True)
     (args.catalog / 'model_prices_and_context_window.json').write_bytes(data)
@@ -197,8 +162,6 @@ def main():
     if args.report:
         args.report.write_bytes(encode(report))
     print(f"{len(catalog)} entries, " + ', '.join(f'{len(report[name])} {name}' for name in report))
-    for item in report['held']:
-        print(f"HELD {item['model']} {item['field']}: {item['old']} -> {item['new']}")
 
 
 if __name__ == '__main__':
