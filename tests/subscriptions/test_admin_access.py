@@ -28,7 +28,7 @@ class AdminBoundaryTests(unittest.IsolatedAsyncioTestCase):
         user = SimpleNamespace(user_id="synthetic-admin", user_role=role, user_email="admin@example.test", organization_id=None, models=[])
         config = SimpleNamespace(origin="https://gateway.example.test")
         state = {"claims": {}, "session_hash": "synthetic-session"}
-        with patch.object(oidc_identity, "current_session", AsyncMock(return_value=(config, user, state))), patch("litellm.proxy._experimental.mcp_server.oidc_policy.attach_user_permissions", AsyncMock()):
+        with patch.object(oidc_identity, "current_session", AsyncMock(return_value=(config, user, state))), patch("litellm.proxy.mcp_server.oidc_policy.attach_user_permissions", AsyncMock()):
             auth = await oidc_identity.authenticate_browser(request(method, origin), oidc_identity.BROWSER_MARKER)
         return litellm_admin()(auth=auth)
 

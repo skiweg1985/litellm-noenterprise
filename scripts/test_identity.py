@@ -320,9 +320,11 @@ general_settings:
                 if args.reject_missing_master or args.reject_invalid_api:
                     raise AssertionError("Invalid OIDC configuration still started")
                 break
-            if (args.reject_missing_master or args.reject_invalid_api) and docker(
+            # Read the state once, so a proxy that exits between two reads is still judged correctly.
+            exited = docker(
                 "inspect", prefix + "-proxy", "--format", "{{.State.Status}}"
-            ).stdout.strip() == "exited":
+            ).stdout.strip() == "exited"
+            if (args.reject_missing_master or args.reject_invalid_api) and exited:
                 logs = docker("logs", prefix + "-proxy", check=False)
                 expected = (
                     "OIDC requires a master key"
@@ -333,12 +335,7 @@ general_settings:
                     raise AssertionError("Unexpected startup failure")
                 print("PASS: " + expected + " (startup rejected)")
                 raise SystemExit(0)
-            if (
-                docker(
-                    "inspect", prefix + "-proxy", "--format", "{{.State.Status}}"
-                ).stdout.strip()
-                == "exited"
-            ):
+            if exited:
                 raise RuntimeError("proxy exited during startup")
             time.sleep(1)
         else:

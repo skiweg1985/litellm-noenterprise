@@ -14,6 +14,26 @@ const OUTCOMES: Record<string, string> = {
 };
 const REASONS: Record<string, string> = { initial: "Initial attempt", retry: "Retry", fallback: "Fallback" };
 
+// Uses URL state only when an attempt is shown, so logs without subscription data render anywhere.
+function FilterSubscriptionButton({ subscriptionId, displayName }: { subscriptionId: string; displayName: string }) {
+  const [, setSubscriptionRoute] = useSubscriptionLogRouting();
+  const { close } = useLogDetailRouting();
+  return (
+    <Button
+      className="mt-3"
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        void setSubscriptionRoute({ subscription_id: subscriptionId });
+        close();
+      }}
+      aria-label={`Filter logs for ${displayName}`}
+    >
+      Filter logs for this subscription
+    </Button>
+  );
+}
+
 export function SubscriptionAttempts({
   metadata,
   provider,
@@ -23,12 +43,6 @@ export function SubscriptionAttempts({
   provider?: string;
   model: string;
 }) {
-  const [, setSubscriptionRoute] = useSubscriptionLogRouting();
-  const { close } = useLogDetailRouting();
-  const filterSubscription = (subscriptionId: string) => {
-    void setSubscriptionRoute({ subscription_id: subscriptionId });
-    close();
-  };
   const attempts = subscriptionAttempts(metadata);
   const label = subscriptionAttributionLabel({ metadata, custom_llm_provider: provider, model });
   if (!attempts.length && label === "—") return null;
@@ -74,15 +88,10 @@ export function SubscriptionAttempts({
                     {attempt.started_at ?? "Unknown"} / {attempt.ended_at ?? "Unknown"}
                   </dd>
                 </dl>
-                <Button
-                  className="mt-3"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => filterSubscription(attempt.subscription_id)}
-                  aria-label={`Filter logs for ${attempt.display_name}`}
-                >
-                  Filter logs for this subscription
-                </Button>
+                <FilterSubscriptionButton
+                  subscriptionId={attempt.subscription_id}
+                  displayName={attempt.display_name}
+                />
               </li>
             ))}
           </ol>

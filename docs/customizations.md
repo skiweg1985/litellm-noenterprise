@@ -1,7 +1,7 @@
 # Changes from upstream LiteLLM
 
 This register lists every deliberate difference between this distribution and
-upstream LiteLLM 1.106.6. Use it to understand what the image adds, and to
+upstream LiteLLM 1.109.5. Use it to understand what the image adds, and to
 check each change again when updating to a new upstream release
 ([update procedure](upstream.md#update-to-a-selected-release)).
 
@@ -85,8 +85,13 @@ Hooks in upstream files:
 - `proxy/management_endpoints/ui_sso.py`, `session_endpoints.py`,
   `repositories/verification_token_repository.py`: session handling.
 - `proxy/proxy_server.py`: route registration.
+- `types/proxy/auth/user_api_key_auth.py`: the server-only
+  `oidc_identity_source` and `oidc_verified_claims` fields on `UserAPIKeyAuth`.
 - Dashboard: `hooks/useOidcSession.ts`, `app/(dashboard)/layout.tsx`,
-  `hooks/useAuthorized.ts`, `components/navbar.tsx`.
+  `hooks/useAuthorized.ts`, `components/navbar.tsx`. OIDC browser sessions take
+  their identity and role from `/oidc/session` and skip upstream's
+  `/management/v1/users/me`, which refuses non-admin OIDC sessions outside
+  personal routes.
 
 ## OIDC settings and account linking
 
@@ -105,13 +110,16 @@ Introduced in #28 (settings), #31 (linking) and #33 (Entra preset).
   `user_api_key_auth.py`, `proxy_server.py`,
   `discovery_endpoints/ui_discovery_endpoints.py`,
   `management_endpoints/internal_user_endpoints.py`.
+- `proxy/auth/auth_utils.py`: since 1.109.5 the request body check rejects
+  `client_secret` outside listed routes. `PUT /oidc/settings` is listed, so the
+  settings form can store the identity provider's client secret.
 
 ## Personal MCP connections
 
 Introduced in #8. Builds on LiteLLM's existing managed OAuth and
 client-supplied MCP modes.
 
-- New: `proxy/_experimental/mcp_server/oidc_policy.py` (per-server claim
+- New: `proxy/mcp_server/oidc_policy.py` (per-server claim
   rules).
 - Modified MCP modules: `db.py`, `discoverable_endpoints.py`,
   `mcp_server_manager.py`, `oauth_utils.py`, `operations.py`,
@@ -132,13 +140,18 @@ Introduced in #16.
 - ChatGPT: accepts the standard client request shape, handles SSE without a
   content type, and routes Chat Completions through the Responses backend
   (`llms/chatgpt/chat/transformation.py`,
-  `llms/chatgpt/responses/transformation.py`, `main.py`,
+  `llms/chatgpt/responses/transformation.py`,
   `completion_extras/litellm_responses_transformation/transformation.py`).
+  Since 1.109.5 upstream sets the Responses mode for ChatGPT models and wraps
+  string input itself, so `main.py` and the string-input mapping are no longer
+  patched. Upstream's client-supplied ChatGPT tokens are passed through, but
+  `chatgpt_auth_file` and raw API keys are not used: deployments still resolve
+  credentials through the subscription registry.
 - Parallel streamed tool calls keep their arguments on the right call
   (`llms/custom_httpx/llm_http_handler.py`).
 - MCP: a session that belongs to another caller returns a JSON-RPC
   "Session not found" with HTTP 404 instead of 403, so clients reinitialize
-  after a token refresh (`proxy/_experimental/mcp_server/server.py`).
+  after a token refresh (`proxy/mcp_server/server.py`).
 - Optional OpenRouter Jev classifier for the complexity router, off by
   default (`router_strategy/complexity_router/openrouter_jev.py`).
 
@@ -178,7 +191,8 @@ subscriptions (`sub_<hex>`) to spend-log attempts.
 
 Fair-use hooks in LiteLLM:
 
-- `router.py`, `router_utils/cooldown_handlers.py`,
+- `router_python_core.py` (upstream's router core since 1.109.5; `router.py` is
+  a facade), `router_utils/cooldown_handlers.py`,
   `router_utils/fallback_event_handlers.py` and `utils.py` end retries and
   fallbacks for policy denials and preserve deployment health.
 - `proxy/route_llm_request.py` binds the authenticated caller and checks config
@@ -191,7 +205,7 @@ Fair-use hooks in LiteLLM:
 
 Hooks in upstream files:
 
-- Routing: `router.py`, `proxy/route_llm_request.py`,
+- Routing: `router_python_core.py`, `proxy/route_llm_request.py`,
   `proxy/litellm_pre_call_utils.py`.
 - Provider transport: `llms/chatgpt/authenticator.py`, `common_utils.py`,
   `responses/transformation.py`, `llms/custom_httpx/llm_http_handler.py`.
@@ -201,13 +215,19 @@ Hooks in upstream files:
   `proxy/spend_tracking/spend_management_endpoints.py`,
   `spend_tracking_utils.py`, `types/utils.py`, `proxy/_types.py`.
 - Model management: `proxy/management_endpoints/model_management_endpoints.py`.
+  Since 1.109.5 `PatchModelRequest` is frozen; the subscription check returns
+  a normalized copy, and the PATCH route authorizes the submitted parameters
+  before it uses that copy.
 - Dashboard: **ChatGPT subscriptions** page and usage page
   (`app/(dashboard)/chatgpt-subscriptions/`), `components/subscriptions/`,
   subscription fields in the native model forms (`AddModelForm.tsx`,
   `ModelInfoEditForm.tsx`, `model_info_view.tsx`, `handle_add_model_submit.tsx`),
   subscription columns, filters and attempt details in request logs
   (`components/logs/`), navigation entries (`leftnav.tsx`,
-  `page_metadata.ts`), API types (`scripts/gen-api-types.mjs`, `lib/http/`).
+  `page_metadata.ts`, and `app/(dashboard)/legacyPageRoutes.ts` for old
+  `?page=` links), API types (`scripts/gen-api-types.mjs`, `lib/http/`).
+  Subscription links open the add-model tab through upstream's URL tabs on
+  the models page; `panels/AddModelPanel.tsx` applies the subscription prefill.
   Issue #48 adds the following dashboard changes (application paths are relative to `src/`).
   - Subscription cards and admin status in `app/(dashboard)/chatgpt-subscriptions/page.tsx`,
     `page.integration.test.tsx`, `fair-use/page.tsx` and `fair-use/page.integration.test.tsx`.
@@ -233,7 +253,8 @@ Introduced in #26.
 - New: `llms/openrouter/image_generation/native_transformation.py` for
   OpenRouter's `/api/v1/images` API.
 - Modified: `llms/openrouter/image_generation/__init__.py`,
-  `transformation.py`, `images/main.py`, `utils.py` (route selection).
+  `images/main.py`, `utils.py` (route selection). Since 1.109.5 upstream
+  normalizes the chat route in `transformation.py` itself.
 - Dashboard: SVG responses render in the Playground
   (`playground/llm_calls/image_generation.tsx`).
 
@@ -243,6 +264,10 @@ Introduced in #35 (WebSocket, client delegation), extended in #37 (WebRTC).
 
 - New package `litellm/proxy/extensions/gpt_live/`: routes for
   `/v1/live/sessions`, relay, WebRTC, policy and accounting.
+- Since 1.109.5 upstream has its own OpenAI live-session handler on the same
+  paths. `gpt_live/routes.py` removes it from `/v1/live/sessions` and
+  `/live/sessions` and keeps those paths for Azure; upstream's handler stays
+  on `/openai/v1/live/sessions`.
 - Hooks: `llms/azure/realtime/handler.py`, `proxy/_types.py` (route
   classification), `proxy/proxy_server.py` (registration).
 - `GPT_LIVE_MAX_SESSION_SECONDS` limits a session (default 1800).

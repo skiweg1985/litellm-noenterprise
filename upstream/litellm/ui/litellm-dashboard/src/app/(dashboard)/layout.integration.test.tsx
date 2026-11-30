@@ -16,7 +16,15 @@ import MySubscriptionUsagePage from "./my-subscription-usage/page";
 
 vi.unmock("@/app/(dashboard)/hooks/useAuthorized");
 vi.unmock("@/lib/toast");
-const route = vi.hoisted(() => ({ pathname: "/ui/guardrails", adminDisabled: false, replace: vi.fn() }));
+const route = vi.hoisted(() => ({
+  pathname: "/ui/guardrails",
+  adminDisabled: false,
+  replace: vi.fn(),
+  currentUser: { user_id: "layout-admin", user_role: "proxy_admin", user_email: null as string | null },
+}));
+let deploymentWarnings: { warnings: { id: string; severity: string; ignore: null }[]; ignore_available: boolean };
+let plugins: { name: string; display_name: string; url: string }[];
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: route.replace }),
   useSearchParams: () => new URLSearchParams(),
@@ -27,8 +35,11 @@ beforeEach(() => {
   route.pathname = "/ui/guardrails";
   route.adminDisabled = false;
   route.replace.mockClear();
+  route.currentUser = { user_id: "layout-admin", user_role: "proxy_admin", user_email: null };
   testQueryClient.clear();
   localStorage.clear();
+  deploymentWarnings = { warnings: [], ignore_available: true };
+  plugins = [];
   const claims = {
     key: "sk-layout-test",
     user_id: "layout-admin",
@@ -54,11 +65,16 @@ beforeEach(() => {
         case "/get/ui_theme_settings":
           return Response.json({ values: {} });
         case "/api/plugins":
+          return Response.json(plugins);
+        case "/api/plugins/auth-token":
+          return Response.json({});
         case "/team/list":
         case "/organization/list":
           return Response.json([]);
         case "/health/readiness/details":
           return Response.json({ status: "healthy" });
+        case "/health/deployment_warnings":
+          return Response.json(deploymentWarnings);
         case "/health/license": {
           const license = {
             has_license: false,
@@ -80,6 +96,8 @@ beforeEach(() => {
           };
           return Response.json(usage);
         }
+        case "/management/v1/users/me":
+          return Response.json(route.currentUser);
         case "/sso/get/ui_settings":
           return Response.json({});
         case "/get/user_banner":
@@ -206,6 +224,7 @@ describe("personal subscription route", () => {
       exp: Date.now() / 1000 + 3600,
     };
     document.cookie = `token=${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify(claims))}.test; Path=/`;
+    route.currentUser = { user_id: "reader", user_role: "internal_user", user_email: null };
     renderWithProviders(
       <AuthProvider>
         <Layout>
@@ -245,5 +264,41 @@ describe("personal subscription route", () => {
     );
     expect(screen.queryByRole("button", { name: "Open navigation" })).not.toBeInTheDocument();
     expect(route.replace).not.toHaveBeenCalled();
+    const requested = vi.mocked(fetch).mock.calls.map(([input]) =>
+      new URL(input instanceof Request ? input.url : String(input), "http://localhost").pathname,
+    );
+    expect(requested).not.toContain("/management/v1/users/me");
+  });
+});
+
+describe("deployment health in the dashboard shells", () => {
+  it.each([
+    { shell: "gateway header", pluginMode: null },
+    { shell: "plugin navbar", pluginMode: "agent-plane" },
+  ])("should show the icon, the critical row and the panel in the $shell", async ({ pluginMode }) => {
+    const user = userEvent.setup();
+    deploymentWarnings = {
+      warnings: [{ id: "env_credential_login", severity: "critical", ignore: null }],
+      ignore_available: true,
+    };
+    if (pluginMode) {
+      plugins = [{ name: pluginMode, display_name: "Agent plane", url: "" }];
+      localStorage.setItem("litellm_plugin_mode", pluginMode);
+    }
+    renderWithProviders(
+      <AuthProvider>
+        <Layout>
+          <h1>Gateway page</h1>
+        </Layout>
+      </AuthProvider>,
+    );
+
+    expect(
+      (await screen.findAllByRole("button", { name: "Deployment health, 1 active warning" })).length,
+    ).toBeGreaterThan(0);
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+
+    const panel = await screen.findByRole("dialog", { name: "Deployment health" });
+    expect(within(panel).getByRole("article", { name: "Environment-credential login is enabled" })).toBeVisible();
   });
 });

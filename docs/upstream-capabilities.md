@@ -32,7 +32,8 @@ this distribution. Adapt their external-service patterns to isolated tests.
 
 ## Baseline limitations
 
-The optional native Rust bridge is not built; upstream's Python fallback is used.
+Since 1.109.5 LiteLLM requires its native Rust bridge; the image builds it from
+the imported `litellm-rust` source.
 The separately licensed capability classifier is excluded and its configuration
 is rejected. The baseline does not qualify every upstream optional integration.
 No production provider or user database was changed for baseline validation.

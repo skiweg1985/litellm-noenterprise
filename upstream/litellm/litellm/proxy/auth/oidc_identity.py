@@ -609,7 +609,7 @@ async def authenticate_browser(request: Request, api_key: str | None) -> UserAPI
     auth.requires_fresh_policy = True
     auth.oidc_identity_source = "browser"
     auth.oidc_verified_claims = state["claims"]
-    from litellm.proxy._experimental.mcp_server.oidc_policy import attach_user_permissions
+    from litellm.proxy.mcp_server.oidc_policy import attach_user_permissions
 
     await attach_user_permissions(auth, user)
     return auth

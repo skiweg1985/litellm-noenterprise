@@ -1,4 +1,3 @@
-import base64
 import contextlib
 import fcntl
 import json
@@ -8,7 +7,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Mapping
-from typing import Final, TypeAlias
+from functools import lru_cache
+from typing import TYPE_CHECKING, Final
 
 import httpx
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -29,8 +29,14 @@ from .common_utils import (
     CHATGPT_OAUTH_TOKEN_URL,
     GetAccessTokenError,
     GetDeviceCodeError,
+    JsonObject,
     RefreshAccessTokenError,
+    decode_jwt_claims,
+    extract_chatgpt_account_id,
 )
+
+if TYPE_CHECKING:
+    from litellm.types.router import GenericLiteLLMParams
 
 TOKEN_EXPIRY_SKEW_SECONDS: Final = 60
 TOKEN_REFRESH_TIMEOUT_SECONDS: Final = 30
@@ -38,20 +44,36 @@ DEVICE_CODE_TIMEOUT_SECONDS: Final = 15 * 60
 DEVICE_CODE_COOLDOWN_SECONDS: Final = 5 * 60
 DEVICE_CODE_POLL_SLEEP_SECONDS: Final = 5
 
-OPENAI_AUTH_CLAIM_KEY: Final = "https://api.openai.com/auth"
-
 # Subscription authentication: lock bookkeeping per thread; rejected refresh tokens per file.
 _AUTH_LOCKS: Final = threading.local()
 _REJECTED_REFRESH: Final[dict[str, str]] = {}
 AUTH_LOCK_TIMEOUT_SECONDS: Final = 30
-
-JsonObject: TypeAlias = Mapping[str, JsonValue]
 
 _JSON_OBJECT_ADAPTER: Final = TypeAdapter(JsonObject)
 
 
 def _optional_str(value: JsonValue | None) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def get_chatgpt_auth_file(
+    litellm_params: "Mapping[str, object] | GenericLiteLLMParams | None",
+) -> str | None:
+    if litellm_params is None:
+        return None
+    value: Final = (
+        litellm_params.get("chatgpt_auth_file")
+        if isinstance(litellm_params, Mapping)
+        else litellm_params.chatgpt_auth_file
+    )
+    if not isinstance(value, str) or not value:
+        return None
+    return os.path.abspath(os.path.expanduser(value))
+
+
+@lru_cache(maxsize=128)
+def get_cached_authenticator(auth_file: str) -> "Authenticator":
+    return Authenticator(auth_file=auth_file)
 
 
 def _token_refresh_timeout() -> httpx.Timeout:
@@ -83,21 +105,17 @@ def account_for_api_key(api_key: object) -> str | None:
 
 
 class Authenticator:
-    def __init__(self, account: str = DEFAULT_ACCOUNT) -> None:
-        # Subscription authentication: the default account keeps the original path.
+    def __init__(self, auth_file: str | None = None, *, account: str = DEFAULT_ACCOUNT) -> None:
+        # Subscription authentication: the default account keeps the original path,
+        # any other account uses "<token dir>/accounts/<name>/auth.json".
         if not _ACCOUNT_NAME.fullmatch(account):
             raise ValueError(f"Invalid ChatGPT account name: {account!r}")
         self.account = account
-        base_dir = os.getenv(
-            "CHATGPT_TOKEN_DIR",
-            os.path.expanduser("~/.config/litellm/chatgpt"),
-        )
-        if account == DEFAULT_ACCOUNT:
-            self.token_dir = base_dir
-        else:
-            self.token_dir = os.path.join(base_dir, "accounts", account)
-        self.auth_file = os.path.join(self.token_dir, os.getenv("CHATGPT_AUTH_FILE", "auth.json"))
-        self._ensure_token_dir()
+        base_dir: Final = os.getenv("CHATGPT_TOKEN_DIR", os.path.expanduser("~/.config/litellm/chatgpt"))
+        account_dir: Final = base_dir if account == DEFAULT_ACCOUNT else os.path.join(base_dir, "accounts", account)
+        default_auth_file: Final = os.path.join(account_dir, os.getenv("CHATGPT_AUTH_FILE", "auth.json"))
+        self.auth_file = os.path.abspath(os.path.expanduser(auth_file or default_auth_file))
+        self.token_dir = os.path.dirname(self.auth_file)
 
     @classmethod
     def for_request(cls, litellm_params: object = None, api_key: object = None) -> "Authenticator":
@@ -125,7 +143,7 @@ class Authenticator:
             )
         authenticator = _AUTHENTICATORS.get(account)
         if authenticator is None:
-            authenticator = _AUTHENTICATORS.setdefault(account, cls(account))
+            authenticator = _AUTHENTICATORS.setdefault(account, cls(account=account))
         return authenticator
 
     def get_api_base(self) -> str:
@@ -177,17 +195,25 @@ class Authenticator:
             status_code=401,
         )
 
-    def get_account_id(self) -> str | None:
+    def get_account_id(self, access_token: str | None = None) -> str | None:
+        return self._account_id(access_token, persist_derived=True)
+
+    def read_account_id(self, access_token: str | None = None) -> str | None:
+        return self._account_id(access_token, persist_derived=False)
+
+    def _account_id(self, access_token: str | None, persist_derived: bool) -> str | None:
         auth_data: Final = self._read_auth_file()
+        if access_token and (not auth_data or auth_data.get("access_token") != access_token):
+            return extract_chatgpt_account_id(access_token)
         if not auth_data:
             return None
         account_id: Final = _optional_str(auth_data.get("account_id"))
         if account_id:
             return account_id
         id_token: Final = auth_data.get("id_token")
-        access_token: Final = auth_data.get("access_token")
-        derived: Final = self._extract_account_id(_optional_str(id_token or access_token))
-        if derived:
+        saved_access_token: Final = auth_data.get("access_token")
+        derived: Final = extract_chatgpt_account_id(_optional_str(id_token or saved_access_token))
+        if derived and persist_derived:
             self._merge_auth_file(auth_data, {"account_id": derived})  # Subscription authentication
         return derived
 
@@ -208,6 +234,7 @@ class Authenticator:
     def _write_auth_file(self, data: JsonObject) -> None:
         # Subscription authentication: replace atomically under the lock.
         try:
+            self._ensure_token_dir()
             with self._auth_file_lock():
                 fd, tmp = tempfile.mkstemp(
                     prefix="." + os.path.basename(self.auth_file) + ".", dir=self.token_dir
@@ -238,6 +265,8 @@ class Authenticator:
             finally:
                 held[self.auth_file] -= 1
             return
+        # Upstream no longer creates the token directory in __init__; the lock file needs it.
+        self._ensure_token_dir()
         fd = os.open(self.auth_file + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
         try:
             deadline = time.monotonic() + AUTH_LOCK_TIMEOUT_SECONDS
@@ -304,32 +333,9 @@ class Authenticator:
         return time.time() >= float(derived_expires_at) - TOKEN_EXPIRY_SKEW_SECONDS
 
     def _get_expires_at(self, token: str) -> int | None:
-        claims: Final = self._decode_jwt_claims(token)
-        exp: Final = claims.get("exp")
+        exp: Final = decode_jwt_claims(token).get("exp")
         if isinstance(exp, (int, float)):
             return int(exp)
-        return None
-
-    def _decode_jwt_claims(self, token: str) -> JsonObject:
-        try:
-            parts: Final = token.split(".")
-            if len(parts) < 2:
-                return {}
-            payload_b64: Final = parts[1] + "=" * (-len(parts[1]) % 4)
-            payload_bytes: Final = base64.urlsafe_b64decode(payload_b64)
-            return _JSON_OBJECT_ADAPTER.validate_python(json.loads(payload_bytes.decode("utf-8")))
-        except Exception:
-            return {}
-
-    def _extract_account_id(self, token: str | None) -> str | None:
-        if not token:
-            return None
-        claims: Final = self._decode_jwt_claims(token)
-        auth_claims: Final = claims.get(OPENAI_AUTH_CLAIM_KEY)
-        if isinstance(auth_claims, dict):
-            account_id: Final = auth_claims.get("chatgpt_account_id")
-            if isinstance(account_id, str) and account_id:
-                return account_id
         return None
 
     def _login_device_code(self) -> dict[str, str]:
@@ -524,18 +530,21 @@ class Authenticator:
             "refresh_token": _optional_str(data.get("refresh_token")) or refresh_token,
             "id_token": id_token,
         }
+        account_id: Final = self.get_account_id()
         auth_data: Final = self._build_auth_record(refreshed)
-        previous = self._read_auth_file() or {}
+        record: Final[dict[str, JsonValue]] = {**auth_data, "account_id": account_id} if account_id else {**auth_data}
+        # Subscription authentication: a refresh keeps the connection revision of the token file.
+        previous: Final = self._read_auth_file() or {}
         if previous.get("connection_revision"):
-            auth_data["connection_revision"] = previous["connection_revision"]
-        self._write_auth_file(auth_data)
+            record["connection_revision"] = previous["connection_revision"]
+        self._write_auth_file(record)
         return refreshed
 
     def _build_auth_record(self, tokens: dict[str, str]) -> JsonObject:
         access_token: Final = tokens.get("access_token")
         id_token: Final = tokens.get("id_token")
         expires_at: Final = self._get_expires_at(access_token) if access_token else None
-        account_id: Final = self._extract_account_id(id_token or access_token)
+        account_id: Final = extract_chatgpt_account_id(id_token or access_token)
         return {
             "access_token": access_token,
             "refresh_token": tokens.get("refresh_token"),

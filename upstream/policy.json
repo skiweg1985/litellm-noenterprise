@@ -1,8 +1,8 @@
 {
-  "version": "1.106.6",
-  "revision": "61c6ab78393ef45683dd7d963d2a315bd845e20b",
-  "archive_url": "https://codeload.github.com/BerriAI/litellm/tar.gz/61c6ab78393ef45683dd7d963d2a315bd845e20b",
-  "archive_sha256": "17e8963fdf67cbfa8091628b1b9a42feb16553fcd9aa5d327963f1ab7727cfd2",
+  "version": "1.109.5",
+  "revision": "f26789439848ef8ef84b84d5d117cf1efab81ebe",
+  "archive_url": "https://codeload.github.com/BerriAI/litellm/tar.gz/f26789439848ef8ef84b84d5d117cf1efab81ebe",
+  "archive_sha256": "ebd52c7f185f3625ae3a2f37ec62ee94f9204e58673f230526fd67de439728dd",
   "include": [
     "LICENSE",
     "README.md",
@@ -13,6 +13,7 @@
     "provider_endpoints_support.json",
     "policy_templates.json",
     "litellm/",
+    "litellm_cli/",
     "litellm-proxy-extras/",
     "ui/litellm-dashboard/",
     "tests/",
@@ -30,6 +31,9 @@
   ],
   "licenses": {
     "LICENSE": "b170d6bf8e8835dd357e011681db028f4d51e2fb0ea892058f56e01fb39b8273",
-    "litellm-proxy-extras/LICENSE": "b170d6bf8e8835dd357e011681db028f4d51e2fb0ea892058f56e01fb39b8273"
+    "litellm-proxy-extras/LICENSE": "b170d6bf8e8835dd357e011681db028f4d51e2fb0ea892058f56e01fb39b8273",
+    "litellm/litellm_core_utils/tokenizers/deepseek_tokenizer_LICENSE": "f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040",
+    "ui/litellm-dashboard/src/components/chat/moyai/FONT-LICENSE.txt": "942560b236adfa83745b2c64e5fc09ebaf91cb331751b1157eb92187e5d6e930",
+    "ui/litellm-dashboard/src/components/chat/moyai/LICENSE.txt": "ba5ae739fc8ed6c34539ee52723140c9843f5517cffdfe9ec0fd46143bd2e302"
   }
 }

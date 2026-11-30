@@ -1,14 +1,14 @@
 "use client";
 
-import { getProxyBaseUrl } from "@/components/networking";
 import { clearTokenCookies, getCookie } from "@/utils/cookieUtils";
 import { checkTokenValidity, decodeToken } from "@/utils/jwtUtils";
-import { buildLoginUrlWithReturn, getLoginUrl, storeReturnUrl } from "@/utils/returnUrlUtils";
-import { useCallback, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { effectiveSessionRole, formatUserRole, isViewOnlySessionRole } from "@/utils/roles";
 import { usePathname } from "next/navigation";
 import { uiHref } from "@/utils/uiHref";
 import { useOidcSession } from "@/hooks/useOidcSession";
+import { useCurrentUser } from "./currentUser/useCurrentUser";
+import { redirectToLogin } from "./redirectToLogin";
 import { useUIConfig } from "./uiConfig/useUIConfig";
 
 const useAuthorized = () => {
@@ -22,20 +22,24 @@ const useAuthorized = () => {
   const path = pathname?.replace(/\/+$/, "");
   const personalPage = path === uiHref("connect") || path === uiHref("my-subscription-usage");
   const session = useOidcSession(decoded?.key ?? null, decoded?.user_id);
-  const isLoading = isUIConfigLoading || (session.enabled && session.isPending);
+  // An OIDC browser session takes its identity from /oidc/session. The proxy limits browser
+  // sessions without administration access to personal routes, so /users/me is skipped there.
+  const {
+    data: currentUser,
+    isLoading: isCurrentUserLoading,
+    isError: isCurrentUserError,
+  } = useCurrentUser(
+    isTokenValid && !session.enabled ? decoded?.key ?? null : null,
+    decoded?.auth_header_name,
+    !isUIConfigLoading,
+  );
+  const serverRole = (session.enabled ? session.data?.role : currentUser?.user_role) ?? "";
+  const isLoading = isUIConfigLoading || (session.enabled ? session.isPending : isCurrentUserLoading);
   const isAuthorized =
     isTokenValid &&
     (session.enabled
       ? !!session.data && !session.isError && (!uiConfig?.admin_ui_disabled || personalPage)
-      : !uiConfig?.admin_ui_disabled);
-
-  // Helper function to redirect to login while preserving the current URL
-  const redirectToLogin = useCallback(() => {
-    storeReturnUrl();
-    const baseLoginUrl = getLoginUrl(getProxyBaseUrl());
-    const loginUrlWithReturn = buildLoginUrlWithReturn(baseLoginUrl);
-    window.location.replace(loginUrlWithReturn);
-  }, []);
+      : !uiConfig?.admin_ui_disabled && !isCurrentUserError);
 
   // Single useEffect for all redirect logic
   useEffect(() => {
@@ -47,7 +51,7 @@ const useAuthorized = () => {
       }
       redirectToLogin();
     }
-  }, [isLoading, isAuthorized, token, redirectToLogin]);
+  }, [isLoading, isAuthorized, token]);
 
   return {
     isLoading,
@@ -56,11 +60,11 @@ const useAuthorized = () => {
     adminAccess: session.data?.admin_access ?? false,
     token: isAuthorized ? token : null,
     accessToken: decoded?.key ?? null,
-    userId: decoded?.user_id ?? null,
-    userEmail: decoded?.user_email ?? null,
-    userRole: effectiveSessionRole(decoded?.user_role),
-    userRoleLabel: formatUserRole(decoded?.user_role),
-    isViewOnly: isViewOnlySessionRole(decoded?.user_role),
+    userId: (session.enabled ? session.data?.user_id : currentUser?.user_id) ?? null,
+    userEmail: (session.enabled ? decoded?.user_email : currentUser?.user_email) ?? null,
+    userRole: effectiveSessionRole(serverRole),
+    userRoleLabel: formatUserRole(serverRole),
+    isViewOnly: isViewOnlySessionRole(serverRole),
     premiumUser: decoded?.premium_user ?? null,
     disabledPersonalKeyCreation: decoded?.disabled_non_admin_personal_key_creation ?? null,
     loginMethod: decoded?.login_method ?? null,

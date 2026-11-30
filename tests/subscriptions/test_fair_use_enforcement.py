@@ -104,11 +104,11 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
         named = {"model_name": "public", "litellm_params": {"model": "chatgpt/test", "litellm_credential_name": "cred"}}
         third = {"model_name": "public", "litellm_params": {"model": "chatgpt/test", "api_key": "chatgpt-account:c"}}
         self.enter(patch.object(enforcement, "_credential_values", return_value={"api_key": "chatgpt-account:b"}))
-        self.router.are_all_deployments_blocked.return_value = False
-        self.router.get_model_list.return_value = [direct, named]
+        self.router.health.return_value.all_blocked.return_value = False
+        self.router.registry.return_value.deployments.return_value = [direct, named]
         with self.assertRaises(enforcement.FairUseLimitExceeded):
             await _raise_if_model_fully_blocked(self.router, "public", None, self.data)
-        self.router.get_model_list.return_value.append(third)
+        self.router.registry.return_value.deployments.return_value.append(third)
         await _raise_if_model_fully_blocked(self.router, "public", None, self.data)
         self.assertEqual(await expand_candidates(self.router, [direct, named, third], self.data), [third])
         logger = SimpleNamespace(model_call_details={"litellm_params": self.data})
