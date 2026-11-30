@@ -282,7 +282,7 @@ async def legacy_configured() -> bool:
 
 async def describe(bundle: StoredBundle | None = None) -> SettingsResponse:
     from litellm.proxy.proxy_server import general_settings
-    from litellm.proxy._experimental.mcp_server.mcp_server_manager import (
+    from litellm.proxy.mcp_server.mcp_server_manager import (
         global_mcp_server_manager,
     )
 

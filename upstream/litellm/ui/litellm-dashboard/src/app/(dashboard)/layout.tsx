@@ -7,15 +7,21 @@ import Navbar from "@/components/navbar";
 import LoadingScreen from "@/components/common_components/LoadingScreen";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
-import { useOidcSession } from "@/hooks/useOidcSession";
+import { OIDC_BROWSER_MARKER, useOidcSession } from "@/hooks/useOidcSession";
 import { getLoginUrl } from "@/utils/returnUrlUtils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCurrentUser } from "@/app/(dashboard)/hooks/currentUser/useCurrentUser";
+import { redirectToLogin } from "@/app/(dashboard)/hooks/redirectToLogin";
+import { clearTokenCookies } from "@/utils/cookieUtils";
+import { decodeToken } from "@/utils/jwtUtils";
 import SidebarProvider from "@/app/(dashboard)/components/SidebarProvider";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { DebugWarningBanner } from "@/components/DebugWarningBanner";
-import { NoRedisWarningBanner } from "@/components/NoRedisWarningBanner";
-import { EnvCredentialLoginWarningBanner } from "@/components/EnvCredentialLoginWarningBanner";
-import { LicenseExpiryBanner } from "@/components/LicenseExpiryBanner";
+import {
+  createDeploymentHealthHandle,
+  DeploymentHealthBanner,
+  DeploymentHealthIcon,
+} from "@/components/DeploymentHealth/DeploymentHealth";
+import { DeploymentHealthPanel } from "@/components/DeploymentHealth/DeploymentHealthPanel";
 import { UserBanner } from "@/components/UserBanner";
 import { LiteAdminFrame } from "@/components/liteadmin/LiteAdmin";
 import { routeSegmentForPathname, uiHref } from "@/utils/uiHref";
@@ -27,6 +33,8 @@ import { Button } from "@/components/ui/button";
 import { Menu } from "lucide-react";
 import { useMediaQuery } from "usehooks-ts";
 import { CommandPaletteProvider } from "@/components/CommandPalette/CommandPaletteProvider";
+import { recordUiEvent } from "@/lib/telemetry/uiEvents";
+import TelemetryEnvBanner from "@/app/(dashboard)/telemetry/_components/TelemetryEnvBanner";
 
 const pluginApiClient = createApiClient({ getBaseUrl: () => getProxyBaseUrl() ?? "" });
 
@@ -114,11 +122,15 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { mode } = usePluginMode();
   const pathname = usePathname();
   const routeSegment = routeSegmentForPathname(pathname);
+  useEffect(() => {
+    void recordUiEvent({ page: routeSegment || "home", action: "view" });
+  }, [routeSegment]);
   const searchParams = useSearchParams();
   const navigationKey = `${pathname}?${searchParams.toString()}`;
   const isDesktop = useMediaQuery("(min-width: 768px)", { initializeWithValue: false });
   const [mobileNavigationKey, setMobileNavigationKey] = useState<string | null>(null);
   const [mobileNavigationHandle] = useState(() => DialogPrimitive.createHandle());
+  const [deploymentHealthHandle] = useState(createDeploymentHealthHandle);
   if (mobileNavigationKey !== null && (isDesktop || mobileNavigationKey !== navigationKey)) {
     setMobileNavigationKey(null);
   }
@@ -138,11 +150,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   if (!isGateway) {
     return (
       <div className="flex h-screen flex-col overflow-hidden bg-background">
-        <Navbar accessToken={accessToken} isPublicPage={false} />
-        <DebugWarningBanner accessToken={accessToken} />
-        <NoRedisWarningBanner accessToken={accessToken} />
-        <EnvCredentialLoginWarningBanner accessToken={accessToken} />
-        <LicenseExpiryBanner accessToken={accessToken} />
+        <Navbar
+          accessToken={accessToken}
+          isPublicPage={false}
+          deploymentHealth={<DeploymentHealthIcon handle={deploymentHealthHandle} />}
+        />
+        <DeploymentHealthBanner handle={deploymentHealthHandle} />
+        <DeploymentHealthPanel handle={deploymentHealthHandle} />
         <UserBanner accessToken={accessToken} />
         <main className="flex min-h-0 flex-1 overflow-hidden">
           <AgentControlPlaneView />
@@ -180,6 +194,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <CommandPaletteProvider>
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <DashboardHeader
+              accessToken={accessToken}
               navigationTrigger={
                 <SheetTrigger
                   handle={mobileNavigationHandle}
@@ -190,13 +205,15 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Menu />
                 </SheetTrigger>
               }
+              deploymentHealth={<DeploymentHealthIcon handle={deploymentHealthHandle} />}
             />
-            <DebugWarningBanner accessToken={accessToken} />
-            <NoRedisWarningBanner accessToken={accessToken} />
-            <EnvCredentialLoginWarningBanner accessToken={accessToken} />
-            <LicenseExpiryBanner accessToken={accessToken} />
+            <DeploymentHealthBanner handle={deploymentHealthHandle} />
+            <DeploymentHealthPanel handle={deploymentHealthHandle} />
             <UserBanner accessToken={accessToken} />
-            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
+            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+              <TelemetryEnvBanner />
+              {children}
+            </main>
           </div>
         </CommandPaletteProvider>
       </LiteAdminFrame>
@@ -219,7 +236,15 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
     if (session.isError) window.location.replace(getLoginUrl(getProxyBaseUrl()));
     else if (personalOnly && !personalUsage) router.replace(uiHref("connect"));
   }, [session.enabled, session.isPending, session.isError, personalOnly, personalUsage, uiConfigLoading, router]);
+  // OIDC browser sessions are verified through /oidc/session above; /users/me is not a personal route.
+  const tokenClaims = decodeToken(token);
+  const oidcBrowserSession = session.enabled || tokenClaims?.key === OIDC_BROWSER_MARKER;
+  const { isLoading: currentUserLoading, isError: currentUserFailed } = useCurrentUser(
+    oidcBrowserSession ? null : tokenClaims?.key ?? null,
+    tokenClaims?.auth_header_name,
+  );
   const isInvitationFlow = Boolean(searchParams.get("invitation_id"));
+  const identityPending = currentUserLoading || currentUserFailed;
 
   // Legacy invitation links point at /ui/?invitation_id=; the onboarding form now lives at its own
   // /onboarding route. Redirect once ui-config has loaded so uiHref resolves the SERVER_ROOT_PATH base.
@@ -237,12 +262,18 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
     }
   }, [authLoading, passwordResetRequired, pathname, router]);
 
+  useEffect(() => {
+    if (!currentUserFailed || isInvitationFlow) return;
+    clearTokenCookies();
+    redirectToLogin();
+  }, [currentUserFailed, isInvitationFlow]);
+
   const waitingForToken = !!token && !accessToken;
   const waitingForAuth = authLoading || waitingForToken || isInvitationFlow;
   const verifiedSession = session.isSuccess && !!session.data;
   const requiresRedirect = personalOnly && !personalUsage;
   const waitingForOidc = session.enabled && (!verifiedSession || uiConfigLoading);
-  if (waitingForAuth || waitingForOidc || requiresRedirect) {
+  if (waitingForAuth || identityPending || waitingForOidc || requiresRedirect) {
     return <LoadingScreen />;
   }
 

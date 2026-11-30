@@ -41,7 +41,8 @@ interface OAuth2ConnectButtonProps {
   onConnect: (serverId: string) => void;
   variant?: "badge" | "button";
   autoStartKey?: string | null;
-  label?: string;
+  scopes?: string[];
+  buttonLabel?: string;
 }
 
 export const OAuth2ConnectButton: React.FC<OAuth2ConnectButtonProps> = ({
@@ -50,15 +51,18 @@ export const OAuth2ConnectButton: React.FC<OAuth2ConnectButtonProps> = ({
   onConnect,
   variant = "badge",
   autoStartKey = null,
-  label = "Connect",
+  scopes,
+  buttonLabel = "Connect",
 }) => {
   const name = server.server_name ?? server.alias ?? server.server_id;
-  const { startOAuthFlow, status } = useUserMcpOAuthFlow({
+  const flowOptions = {
     accessToken,
     serverId: server.server_id,
     serverAlias: name,
+    scopes,
     onSuccess: useCallback(() => onConnect(server.server_id), [onConnect, server.server_id]),
-  });
+  };
+  const { startOAuthFlow, status } = useUserMcpOAuthFlow(flowOptions);
 
   useEffect(() => {
     if (autoStartKey === null || status !== "idle" || getSecureItem(autoStartKey) !== null) return;
@@ -72,7 +76,7 @@ export const OAuth2ConnectButton: React.FC<OAuth2ConnectButtonProps> = ({
     return (
       <Button onClick={startOAuthFlow} disabled={loading} className="font-semibold h-[38px] min-w-[110px]">
         {loading && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
-        {loading ? "Connecting\u2026" : label}
+        {loading ? "Connecting\u2026" : buttonLabel}
       </Button>
     );
   }
@@ -86,7 +90,7 @@ export const OAuth2ConnectButton: React.FC<OAuth2ConnectButtonProps> = ({
         if (!loading) startOAuthFlow();
       }}
     >
-      {loading ? "Connecting…" : label}
+      {loading ? "Connecting…" : buttonLabel}
     </Button>
   );
 };
@@ -336,7 +340,7 @@ const MCPAppsPanel: React.FC<Props> = ({ accessToken, selectedServers, onChange,
           server={server}
           accessToken={accessToken}
           onConnect={() => setRevision((prev) => prev + 1)}
-          label={state === "reconnect_required" ? "Reconnect" : "Connect"}
+          buttonLabel={state === "reconnect_required" ? "Reconnect" : "Connect"}
           variant="badge"
         />
       );
@@ -452,7 +456,7 @@ const MCPAppsPanel: React.FC<Props> = ({ accessToken, selectedServers, onChange,
           server={detailServer}
           accessToken={accessToken}
           onConnect={() => setRevision((prev) => prev + 1)}
-          label={connectionStatus === "reconnect_required" ? "Reconnect" : "Connect"}
+          buttonLabel={connectionStatus === "reconnect_required" ? "Reconnect" : "Connect"}
           variant="button"
         />
       );

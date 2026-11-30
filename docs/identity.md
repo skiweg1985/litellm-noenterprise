@@ -460,8 +460,8 @@ installed image with isolated fixtures:
 ```sh
 npm ci --prefix upstream/litellm/tests/e2e/ui --ignore-scripts
 upstream/litellm/tests/e2e/ui/node_modules/.bin/playwright install --with-deps chromium
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6 --browser
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6 --browser --browser-admin-disabled
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5 --browser
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5 --browser --browser-admin-disabled
 ```
 
 These runs require free loopback ports 4000, 8080, 8090 and 8091. The dedicated browser
@@ -494,8 +494,8 @@ redaction, native recovery, and persistence across restarts. The browser profile
 uses the existing SSO Settings tab on desktop and phone:
 
 ```sh
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6 --oidc-settings --proxy-workers 2 --test-pattern test_oidc_settings.py
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6 --oidc-settings --browser --browser-proxy-port 0
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5 --oidc-settings --proxy-workers 2 --test-pattern test_oidc_settings.py
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5 --oidc-settings --browser --browser-proxy-port 0
 ```
 
 The second command uses an available loopback proxy port; fixture ports 8080,

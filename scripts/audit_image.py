@@ -29,13 +29,15 @@ names={d.metadata['Name'].lower().replace('_','-') for d in m.distributions()}
 assert 'litellm-enterprise' not in names
 assert u.find_spec('litellm_enterprise') is None
 assert u.find_spec('enterprise') is None
-assert m.version('litellm') == '1.106.6'
+assert m.version('litellm') == '1.109.5'
+assert u.find_spec('litellm_cli') is not None
 from importlib.resources import files
 assert (files('litellm')/'proxy/_experimental/out/connect/index.html').is_file()
 assert (files('litellm')/'litellm_core_utils/audio_utils/audio_health_check.wav').is_file()
 import hashlib, json
 from pathlib import Path
 notices = Path('/usr/share/licenses/litellm-noenterprise')
+assert (notices/'dashboard/moyai/FONT-LICENSE.txt').is_file()
 assert (notices/'LICENSE').read_bytes() == bytes.fromhex(sys.argv[1]), 'Project license differs from repository'
 assert Path('/usr/share/licenses/litellm/LICENSE').read_bytes() == bytes.fromhex(sys.argv[2]), 'Upstream license differs from imported source'
 notice_manifest = json.loads((notices/'manifest.json').read_text())
@@ -48,8 +50,15 @@ assert (browser_notices/'manifest.json').read_bytes() == (notices/'manifest.json
 for relative, expected in notice_manifest['files'].items():
     assert hashlib.sha256((notices/relative).read_bytes()).hexdigest() == expected, relative
     assert hashlib.sha256((browser_notices/relative).read_bytes()).hexdigest() == expected, relative
+import litellm.rust_bridge._native
+crate_notices = notices/'rust'
+crate_manifest = json.loads((crate_notices/'manifest.json').read_text())
+assert crate_manifest['format'] == 1 and crate_manifest['root'] == 'litellm-python-bridge'
+assert {'pyo3', 'tokio', 'serde'} <= {package['name'] for package in crate_manifest['packages']}
+for relative, expected in crate_manifest['files'].items():
+    assert hashlib.sha256((crate_notices/relative).read_bytes()).hexdigest() == expected, relative
 assert not Path('/usr/local/lib/node_modules/npm').exists(), 'Build npm tooling leaked into runtime'
-print('Installed distributions, rebuilt runtime assets, project/upstream licenses, and retained Node/dashboard notices verified')
+print('Native extension, installed distributions, rebuilt runtime assets, project/upstream licenses, and retained Node/dashboard/Rust crate notices verified')
 """
 subprocess.run(['docker','run','--rm','--network','none','--entrypoint','python',args.image,'-c',script,
                 (root/'LICENSE').read_bytes().hex(), (root/'upstream/litellm/LICENSE').read_bytes().hex()],check=True)

@@ -193,7 +193,7 @@ async def authenticate_provider(request: Request, api_key: str | None) -> UserAP
         auth.requires_fresh_policy = True
         auth.oidc_identity_source = "provider"
         auth.oidc_verified_claims = request.state.oidc_claims
-        from litellm.proxy._experimental.mcp_server.oidc_policy import attach_user_permissions
+        from litellm.proxy.mcp_server.oidc_policy import attach_user_permissions
 
         await attach_user_permissions(auth, user)
         return auth

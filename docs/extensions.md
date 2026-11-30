@@ -628,9 +628,9 @@ Realtime protocol.
 ## Verify an image
 
 ```sh
-python3 scripts/test_extensions.py litellm-noenterprise:1.106.6
-python3 scripts/test_openrouter_images.py litellm-noenterprise:1.106.6
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6
+python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
+python3 scripts/test_openrouter_images.py litellm-noenterprise:1.109.5
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5
 ```
 
 The OpenRouter browser check requires the pinned Playwright dependencies in

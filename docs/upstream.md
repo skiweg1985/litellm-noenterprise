@@ -2,9 +2,9 @@
 
 ## Reviewed source
 
-The baseline is LiteLLM 1.106.6, revision
-`61c6ab78393ef45683dd7d963d2a315bd845e20b`.
-[Source release](https://github.com/BerriAI/litellm/releases/tag/v1.106.6).
+The baseline is LiteLLM 1.109.5, revision
+`f26789439848ef8ef84b84d5d117cf1efab81ebe`.
+[Source release](https://github.com/BerriAI/litellm/releases/tag/v1.109.5).
 
 `upstream/policy.json` pins the archive digest, included paths, exclusions, and
 reviewed license notices. `upstream/manifest.json` records each original file's
@@ -18,23 +18,57 @@ reviewed nested notices and explicit source headers. The import excludes:
 - `enterprise/` and its `litellm/proxy/enterprise` symlink;
 - the prebuilt dashboard, which is rebuilt from selected source;
 - old proxy-extras distribution archives and incidental test caches/archives;
-- the Apache-2.0 NVIDIA capability classifier, to keep this source selection MIT;
+- the Apache-2.0 NVIDIA capability classifier, excluded when the selection was
+  limited to MIT; the license rule below would now allow it after review;
 - unrelated source areas, including the separately Apache-licensed Terraform provider.
 
-Required MIT copyright and permission notices are retained. MIT-only describes
-the imported LiteLLM source selection. Normal third-party runtime dependencies
-retain their own open-source licenses; they are not all MIT.
+### License rule
+
+The selection excludes LiteLLM's enterprise code. Beyond that, it is not
+limited to MIT. Imported files may use MIT or another permissive open-source
+license, for example Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, or the
+SIL Open Font License 1.1 for fonts. Files stay excluded if they use a copyleft
+license (GPL, LGPL, AGPL, MPL, EUPL), a source-available license, or LiteLLM's
+enterprise license. Including such a file needs its own decision in a pull
+request.
+
+A license other than MIT is reviewed once, in the pull request that first imports
+it:
+
+1. Add its notice file and SHA-256 to `licenses` in `upstream/policy.json`.
+2. Make sure the image ships the license text under
+   `/usr/share/licenses/litellm-noenterprise`.
+3. Add it to the list below.
+
+Accepted licenses besides MIT:
+
+- Crates linked into the native Rust extension, since 1.109.5: Apache-2.0
+  (also with LLVM-exception), BSD-2-Clause, BSD-3-Clause, BSL-1.0, CC0-1.0,
+  CDLA-Permissive-2.0, ISC, MIT-0, 0BSD, Unicode-3.0, Unlicense, and Zlib.
+  `scripts/collect_crate_notices.py` holds this list and rejects other
+  identifiers. The image ships the notices under
+  `/usr/share/licenses/litellm-noenterprise/rust/`.
+- SIL Open Font License 1.1 for the Geist font in the dashboard chat
+  (`ui/litellm-dashboard/src/components/chat/moyai/FONT-LICENSE.txt`), since
+  1.109.5. The image ships it under
+  `/usr/share/licenses/litellm-noenterprise/dashboard/moyai/`.
+
+All required copyright and permission notices are retained. Normal third-party
+runtime dependencies keep their own open-source licenses.
 
 A filename/notice scan is a regression check, not a substitute for reviewing a
-new release. The importer rejects a changed archive, changed notices, unfamiliar
-license files, non-MIT SPDX headers, and unreviewed links before writing files.
+new release. The importer rejects a changed archive, changed notices, license
+files missing from the policy, and unreviewed links before writing files. It also
+stops at every SPDX header other than MIT. Until `scripts/import_upstream.py`
+reads accepted identifiers from the policy, a permissive SPDX header needs a
+change to the importer.
 
 ## Reproduce the import
 
 Use Python 3.12 or newer. Download the pinned archive outside the repository:
 
 ```sh
-curl -fL https://codeload.github.com/BerriAI/litellm/tar.gz/61c6ab78393ef45683dd7d963d2a315bd845e20b -o /tmp/litellm-source.tar.gz
+curl -fL https://codeload.github.com/BerriAI/litellm/tar.gz/f26789439848ef8ef84b84d5d117cf1efab81ebe -o /tmp/litellm-source.tar.gz
 python3 scripts/import_upstream.py --archive /tmp/litellm-source.tar.gz --output /tmp/litellm-import --manifest /tmp/litellm-manifest.json
 cmp upstream/manifest.json /tmp/litellm-manifest.json
 python3 scripts/audit_source.py
@@ -61,10 +95,10 @@ being audited; these options do not relax the full-history requirement.
 ## Build and check the image
 
 ```sh
-docker build -t litellm-noenterprise:1.106.6 .
+docker build -t litellm-noenterprise:1.109.5 .
 python3 -m unittest discover -s tests/baseline -v
-python3 scripts/audit_image.py litellm-noenterprise:1.106.6
-python3 scripts/smoke_image.py litellm-noenterprise:1.106.6
+python3 scripts/audit_image.py litellm-noenterprise:1.109.5
+python3 scripts/smoke_image.py litellm-noenterprise:1.109.5
 ```
 
 The [baseline PR workflow](../.github/workflows/baseline.yml) runs these checks
@@ -81,9 +115,27 @@ with Node 24 and npm 11, satisfying its declared engine requirements. Its
 dependency lifecycle scripts. No package rebuild exceptions are needed.
 LiteLLM and proxy-extras are built locally with dependency installation disabled,
 so upstream's proxy extra cannot reinstall `litellm-enterprise`. The image uses
-our pure-Python packaging metadata, leaving the optional native Rust extension
-out. The Prisma client, CLI, and engines are generated at build time. Runtime
-uses an unprivileged user and the cached Prisma CLI.
+our setuptools packaging metadata instead of upstream's maturin build.
+
+Since 1.109.5, `import litellm` needs the native extension
+`litellm.rust_bridge._native`. A separate stage on a digest-pinned Rust image
+builds it from `litellm-rust/crates/python-bridge` with `cargo build --locked`.
+Crates come from crates.io as pinned in upstream's `Cargo.lock`. The library is
+copied into the Python package as `_native.abi3.so`; the Rust toolchain and crate
+sources stay out of the runtime image. The Rust image uses the same Debian
+release as the Python base, so the library links against a matching glibc.
+
+`scripts/collect_crate_notices.py` reads `cargo metadata`, follows the normal and
+build dependencies of the bridge, and copies each crate's license and notice
+files to `/usr/share/licenses/litellm-noenterprise/rust/` with a `manifest.json`
+of names, versions, declared licenses, and document checksums. It stops the
+build when a linked crate declares a license outside the accepted list below.
+Crates that publish no notice document are marked for review in the manifest; no
+license text is invented for them. The image audit imports the extension and
+verifies the crate document hashes.
+
+The Prisma client, CLI, and engines are generated at build time. Runtime uses an
+unprivileged user and the cached Prisma CLI.
 
 The project's MIT license is retained at
 `/usr/share/licenses/litellm-noenterprise/LICENSE`; the upstream LiteLLM license

@@ -45,7 +45,10 @@ def require_subscription_admin(auth):
 
 
 async def validate_model_assignment(incoming, auth, existing=None, router=None):
-    """Normalize the native create/PATCH/legacy-update payload in place.
+    """Return the native create/PATCH/legacy-update payload, normalized for subscriptions.
+
+    Request models may be frozen, so changes are returned as a copy; callers use
+    the returned payload from here on.
 
     Subscription IDs are trusted only after resolving the durable registry. The
     generated selector is persisted using native encrypted model parameters.
@@ -66,7 +69,7 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
     if any((item.get('model_info') or {}).get(ASSIGNMENT) for item in peers):
         raise HTTPException(409, 'This public model name belongs to a managed subscription assignment.')
     if not (is_subscription_model(effective) or is_subscription_model(previous_params) or assignment is not None):
-        return
+        return incoming
     require_subscription_admin(auth)
     if not is_subscription_model(effective):
         if ASSIGNMENT in submitted_info and submitted_info[ASSIGNMENT] is not None:
@@ -74,8 +77,7 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
         # Explicit provider switch discards the previous assignment. The native
         # writer honors this server-validated null separately from unrelated metadata.
         from litellm.types.router import ModelInfo
-        incoming.model_info = ModelInfo(**{**metadata, ASSIGNMENT: None})
-        return
+        return incoming.model_copy(update={'model_info': ModelInfo(**{**metadata, ASSIGNMENT: None})})
 
     accounts = await asyncio.to_thread(Accounts)
     if assignment is not None:
@@ -131,8 +133,9 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
     from litellm.types.router import LiteLLM_Params, ModelInfo, updateLiteLLMParams
     normalized = {**previous_params, **submitted_params, 'model': 'chatgpt/' + slug, 'api_key': tokens.ACCOUNT_KEY_PREFIX + account.name, 'litellm_credential_name': None}
     # Keep PATCH semantics for unrelated settings; explicit null detaches an old credential.
-    incoming.litellm_params = (updateLiteLLMParams if existing is not None else LiteLLM_Params)(**normalized)
+    litellm_params = (updateLiteLLMParams if existing is not None else LiteLLM_Params)(**normalized)
     old_assignment = previous_info.get(ASSIGNMENT) or {}
     ids = [account.status()['subscription_id'] for account in selected]
     revision = old_assignment.get('revision') if old_assignment.get('subscription_ids') == ids and old_assignment.get('mode') == mode and previous_params.get('model') == normalized['model'] else str(uuid.uuid4())
-    incoming.model_info = ModelInfo(**{**metadata, ASSIGNMENT: {'mode': mode, 'subscription_ids': ids, 'revision': revision}})
+    model_info = ModelInfo(**{**metadata, ASSIGNMENT: {'mode': mode, 'subscription_ids': ids, 'revision': revision}})
+    return incoming.model_copy(update={'litellm_params': litellm_params, 'model_info': model_info})

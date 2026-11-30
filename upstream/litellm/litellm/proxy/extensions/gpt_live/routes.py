@@ -344,9 +344,22 @@ async def attach(websocket, session_id, auth):
         await websocket.close(code=1000)
 
 
+UPSTREAM_ENDPOINT = "live_sessions_websocket_endpoint"
+
+
 def register(app):
     from litellm.proxy.auth.user_api_key_auth import user_api_key_auth, user_api_key_auth_websocket
 
+    # Upstream serves OpenAI live sessions on the same paths. This relay keeps them for
+    # Azure deployments; upstream's handler stays reachable at /openai/v1/live/sessions.
+    shared = [
+        route
+        for route in app.router.routes
+        if getattr(route, "path", None) in PATHS
+        and getattr(getattr(route, "endpoint", None), "__name__", None) == UPSTREAM_ENDPOINT
+    ]
+    for route in shared:
+        app.router.routes.remove(route)
     existing = {getattr(route, "path", None) for route in app.routes}
     if existing.intersection(PATHS + ATTACH_PATHS):
         raise RuntimeError("GPT-Live route already exists.")
