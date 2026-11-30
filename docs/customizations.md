@@ -52,7 +52,7 @@ test files.
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
-| [Model price updates](#model-price-updates)                                                     | —             | —                                                                             |
+| [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -311,6 +311,8 @@ Introduced in #45 (spec #44).
   table now keeps its natural height and the page scrolls.
 
 ## Model price updates
+
+Introduced in #60.
 
 The proxy reads a `null` price in `model_info` as a request to remove that
 price. The dashboard sends back the `model_info` it loaded, in which unset
