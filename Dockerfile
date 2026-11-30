@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ pytho
 WORKDIR /src/litellm-rust
 COPY upstream/litellm/litellm-rust/ ./
 # The model catalog crate embeds the price map from the parent directory.
-COPY upstream/litellm/model_prices_and_context_window.json /src/model_prices_and_context_window.json
+COPY catalog/model_prices_and_context_window.json /src/model_prices_and_context_window.json
 RUN cargo fetch --locked
 RUN cargo build --release --locked --offline -p litellm-python-bridge --features extension-module \
     && mkdir -p /out && cp target/release/lib_native.so /out/_native.abi3.so
@@ -43,6 +43,8 @@ RUN uv venv /opt/venv
 COPY runtime/requirements.lock /build/requirements.lock
 RUN uv pip install --python /opt/venv/bin/python --require-hashes -r /build/requirements.lock
 COPY upstream/litellm/litellm/ /build/package/litellm/
+# The shipped catalog replaces the one of the imported release.
+COPY catalog/model_prices_and_context_window.json /build/package/litellm/model_prices_and_context_window_backup.json
 COPY upstream/litellm/litellm_cli/ /build/package/litellm_cli/
 COPY --from=native /out/_native.abi3.so /build/package/litellm/rust_bridge/_native.abi3.so
 COPY upstream/litellm/LICENSE /build/package/LICENSE

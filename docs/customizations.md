@@ -51,6 +51,7 @@ test files.
 | [GPT-Live voice sessions on Azure](#gpt-live-on-azure)                                          | #35, #37      | [extensions.md](extensions.md#talk-to-gpt-live-on-azure)                      |
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
+| [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 
 Pull request numbers refer to
@@ -301,6 +302,15 @@ Introduced in #45 (spec #44).
   `bedrock-realtime` extra (`aws-sdk-bedrock-runtime[awscrt]`) to
   `runtime/requirements.in` and the lock. This also enables upstream's
   `/v1/realtime` for Bedrock models.
+
+## Model catalog
+
+Introduced in #64 (spec #61).
+
+The image ships `catalog/model_prices_and_context_window.json` instead of the
+catalog of the imported release ([rules and update](upstream.md#model-catalog)).
+Files under `upstream/litellm` are unchanged. The image build replaces the
+packaged backup file and the copy embedded in the native extension.
 
 ## Dashboard fixes
 
