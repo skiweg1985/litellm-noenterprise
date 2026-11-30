@@ -100,7 +100,7 @@ class ModelWeightsStatus(BaseModel):
 
 async def model_weights_status(overrides):
     router = getattr(sys.modules.get("litellm.proxy.proxy_server"), "llm_router", None)
-    models = {model_id(row["litellm_params"].get("model")) for row in (router.model_list if router else [])
+    models = {model_id(row["litellm_params"].get("model")) for row in (router.registry().all() if router else [])
               if is_chatgpt(row)}
     now = time.time()
     for account, snapshot in list(quotas.snapshots.items()):

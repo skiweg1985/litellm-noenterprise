@@ -20,6 +20,11 @@ where it lives, and which pull request introduced it.
   into these modules.
 - Changes to upstream files are ordinary commits on `main`. They are not
   vendor provenance and are not checked against the import manifest.
+- Extension modules read and change router state only through the router's
+  public accessors: `registry()`, `settings()`, `health()` and `apply()`.
+  LiteLLM 1.109.5 deprecates the older members such as `model_list`,
+  `cooldown_cache` and `get_model_list`, and plans to remove them. Test
+  doubles of the router follow the same accessors.
 
 List the current differences, excluding tests:
 
@@ -47,6 +52,7 @@ test files.
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
+| [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 | [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
 
 Pull request numbers refer to
@@ -304,6 +310,24 @@ Introduced in #45 (spec #44).
   fill the viewport only from the `md` breakpoint. On phones, the toolbar,
   banners and pagination collapsed the rows behind the sticky header; there the
   table now keeps its natural height and the page scrolls.
+
+## Model price updates
+
+Introduced in #60.
+
+The proxy reads a `null` price in `model_info` as a request to remove that
+price. The dashboard sends back the `model_info` it loaded, in which unset
+prices are `null`, so saving a model could delete its prices.
+
+- `proxy/management_endpoints/model_management_endpoints.py`: a price sent in
+  `litellm_params` takes precedence over `null` in `model_info`. Backport of
+  [BerriAI/litellm#48746](https://github.com/BerriAI/litellm/pull/48746) with
+  its tests. Upstream includes it from 1.112.0-rc.1; drop this part with that update.
+- `utils/modelPricingInfo.ts` and `modelPatchUpdateCall` in
+  `components/networking.tsx`: the dashboard no longer sends unset prices in
+  `model_info`. This covers data that became stale after the page was loaded,
+  which the backport does not. Emptying a price field still removes the price,
+  through `litellm_params`.
 
 ## Removed upstream features
 

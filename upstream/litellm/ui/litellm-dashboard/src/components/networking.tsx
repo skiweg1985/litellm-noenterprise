@@ -92,6 +92,7 @@ import { toast } from "@/lib/toast";
 import { clearTokenCookies, getCookie, storeLoginToken } from "@/utils/cookieUtils";
 import { decodeToken } from "@/utils/jwtUtils";
 import { normalizeBackendPageUrlToUiOrigin } from "@/utils/returnUrlUtils";
+import { withoutUnsetPricing } from "@/utils/modelPricingInfo";
 import { TagNewRequest, TagUpdateRequest, TagListResponse, TagInfoResponse } from "./tag_management/types";
 import { Team } from "./key_team_helpers/key_list";
 import { EmailEventSettingsResponse, EmailEventSettingsUpdateRequest } from "./email_events/types";
@@ -2596,6 +2597,7 @@ export const modelPatchUpdateCall = async (
       },
       body: JSON.stringify({
         ...formValues, // Include formValues in the request body
+        ...(formValues.model_info && { model_info: withoutUnsetPricing(formValues.model_info) }),
       }),
     });
 

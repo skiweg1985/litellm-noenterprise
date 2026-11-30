@@ -64,7 +64,7 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
     assignment = metadata.get(ASSIGNMENT)
     name = incoming.model_name or getattr(existing, 'model_name', None)
     identifier = getattr(getattr(existing, 'model_info', None), 'id', None)
-    peers = [item for item in (router.model_list if router is not None else [])
+    peers = [item for item in (router.registry().all() if router is not None else [])
              if item.get('model_name') == name and (item.get('model_info') or {}).get('id') != identifier]
     if any((item.get('model_info') or {}).get(ASSIGNMENT) for item in peers):
         raise HTTPException(409, 'This public model name belongs to a managed subscription assignment.')
@@ -127,7 +127,7 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
     name = incoming.model_name or getattr(existing, 'model_name', None)
     identifier = getattr(getattr(existing, 'model_info', None), 'id', None)
     if router is not None:
-        for deployment in router.model_list:
+        for deployment in router.registry().all():
             if deployment.get('model_name') == name and (deployment.get('model_info') or {}).get('id') != identifier:
                 raise HTTPException(409, 'Choose a unique public model name for a managed subscription assignment.')
     from litellm.types.router import LiteLLM_Params, ModelInfo, updateLiteLLMParams
