@@ -16,7 +16,7 @@ jobs:
   baseline-amd64:
     name: Linux AMD64 baseline
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       IMAGE: litellm-noenterprise:ci
       CI_LOG_DIR: ${{ github.workspace }}/ci-logs
@@ -84,6 +84,27 @@ jobs:
           python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_headers.py
           python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_conversion.py
           python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_bulk.py
+      - name: Save the tested image
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          mkdir image
+          tag="litellm-noenterprise:${GITHUB_SHA::12}"
+          docker tag "$IMAGE" "$tag"
+          docker image save "$tag" | zstd -T0 -10 -q -o image/litellm-noenterprise-amd64.tar.zst
+          cd image
+          sha256sum litellm-noenterprise-amd64.tar.zst > SHA256SUMS
+          echo "$tag" > IMAGE_TAG
+          cat SHA256SUMS IMAGE_TAG | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the tested image
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: litellm-noenterprise-amd64
+          path: image/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep browser evidence and container logs from a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

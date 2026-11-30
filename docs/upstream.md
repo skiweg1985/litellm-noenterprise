@@ -191,6 +191,23 @@ packages for excluded LiteLLM enterprise paths. Source selection, local package
 builds, and dependency locks prevent those paths entering intermediate build
 stages. Do not replace the base with an upstream LiteLLM image.
 
+### Get the image from CI
+
+A pull request run builds and tests the Linux AMD64 image and discards it. A run
+started by hand also uploads the image after every check has passed:
+
+```sh
+gh workflow run baseline.yml --ref main
+gh run download <run-id> -n litellm-noenterprise-amd64 -D image
+(cd image && sha256sum -c SHA256SUMS)
+zstd -dc image/litellm-noenterprise-amd64.tar.zst | docker load
+```
+
+The archive contains the image that was tested, tagged with the first 12
+characters of the commit. GitHub keeps it for 14 days. Anyone signed in to GitHub
+can download it, so the image must never contain credentials or deployment
+configuration.
+
 ## Model catalog
 
 The image ships its own model catalog in `catalog/`. It is built from a fixed
