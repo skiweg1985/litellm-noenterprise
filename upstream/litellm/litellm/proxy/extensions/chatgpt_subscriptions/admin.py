@@ -146,7 +146,7 @@ async def saved_deployments():
         from litellm.proxy.proxy_server import llm_router, prisma_client
     except ImportError:
         return []
-    models = list(llm_router.model_list) if llm_router is not None else []
+    models = list(llm_router.registry().all()) if llm_router is not None else []
     if prisma_client is not None:
         # DB rows are authoritative for saved models, including deletion. Keep
         # configuration-only deployments and their legacy credential selectors.

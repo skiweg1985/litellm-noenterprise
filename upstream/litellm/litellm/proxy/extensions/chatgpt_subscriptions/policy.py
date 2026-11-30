@@ -58,7 +58,7 @@ def cooldown_seconds(router, parent, error):
 
     configured = parent.get("model_info", {}).get("cooldown_time")
     if not isinstance(configured, (int, float)) or configured <= 0:
-        configured = router.cooldown_time or 30
+        configured = router.settings().cooldown_time or 30
     headers = litellm.litellm_core_utils.exception_mapping_utils._get_response_headers(
         original_exception=error
     )
@@ -104,7 +104,7 @@ async def record_failure(router, kwargs, error):
     if not retryable:
         return False
     cooldown = cooldown_seconds(router, selection.parent, error)
-    router.cooldown_cache.add_deployment_to_cooldown(
+    router.health().cooldowns.add_deployment_to_cooldown(
         model_id=selection.member_id,
         original_exception=error,
         exception_status=code,

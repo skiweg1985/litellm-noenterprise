@@ -89,7 +89,7 @@ async def model_availability(parent, accounts):
         else "unavailable",
         checked_at=time.time(),
         cooldown_scope="shared"
-        if llm_router.cache.redis_cache is not None
+        if llm_router.health().store.redis_cache is not None
         else "worker",
         members=members,
     )

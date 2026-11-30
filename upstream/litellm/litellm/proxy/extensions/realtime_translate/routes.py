@@ -46,7 +46,7 @@ async def authorize(proxy, auth, model):
         valid_token=auth,
         llm_router=proxy.llm_router,
     )
-    deployments = proxy.llm_router.get_model_list(model_name=model) or []
+    deployments = proxy.llm_router.registry().deployments(model) or []
     if not deployments:
         raise TranslationError("Translation model is not configured.")
     for deployment in deployments:
