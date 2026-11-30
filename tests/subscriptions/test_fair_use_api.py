@@ -70,7 +70,7 @@ class FairUseApiTests(unittest.TestCase):
             {"model_name": "configured", "litellm_params": {"model": "chatgpt/gpt-6-sol"}},
             {"model_name": "unrelated", "litellm_params": {"model": "openai/gpt-4o"}},
         ]
-        server = SimpleNamespace(llm_router=SimpleNamespace(model_list=deployments))
+        server = SimpleNamespace(llm_router=SimpleNamespace(registry=lambda: SimpleNamespace(all=lambda: deployments)))
         now = time.time()
         window = {"reset_at": now + 60, "window_seconds": 3600, "used_percent": 60}
         snapshot = {"fetched_at": now - 3600, "primary": {**window, "reset_at": now - 10}, "secondary": window}
@@ -178,7 +178,7 @@ class FairUseApiTests(unittest.TestCase):
             return {"model_name": name, "litellm_params": {"model": "chatgpt/test", "api_key": "chatgpt-account:" + alias}}
         rows = [managed("fixed", [second]), managed("reserve", [second, first]), config("config", "second"),
                 config("mixed", "first"), config("mixed", "second")]
-        router = SimpleNamespace(model_list=rows, get_model_list=lambda: rows)
+        router = SimpleNamespace(registry=lambda: SimpleNamespace(all=lambda: rows, deployments=lambda model_name=None: rows))
         for role in ("proxy_admin", "internal_user"):
             self.auth.user_role = role
             self.assertEqual(asyncio.run(enforcement.hidden_models(router, self.auth)), {"fixed", "config"})

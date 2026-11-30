@@ -2,7 +2,7 @@
 
 An independent open-source LiteLLM distribution with reproducible source imports
 and a container build that excludes LiteLLM enterprise code. The initial baseline
-is **LiteLLM 1.106.6**.
+is **LiteLLM 1.109.5**.
 
 ## Status
 
@@ -40,13 +40,13 @@ No subscription or external deployment is configured by default.
 ## Build and verify
 
 ```sh
-docker build -t litellm-noenterprise:1.106.6 .
+docker build -t litellm-noenterprise:1.109.5 .
 python3 -m unittest discover -s tests/baseline -v
 python3 scripts/audit_source.py
-python3 scripts/audit_image.py litellm-noenterprise:1.106.6
-python3 scripts/smoke_image.py litellm-noenterprise:1.106.6
-python3 scripts/test_identity.py litellm-noenterprise:1.106.6
-python3 scripts/test_extensions.py litellm-noenterprise:1.106.6
+python3 scripts/audit_image.py litellm-noenterprise:1.109.5
+python3 scripts/smoke_image.py litellm-noenterprise:1.109.5
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5
+python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
 ```
 
 The smoke check starts isolated local containers, sends a proxy request to a
@@ -56,7 +56,7 @@ It requires no live provider credentials.
 See [source provenance, build limitations, and updates](docs/upstream.md) and
 [existing MCP capabilities](docs/upstream-capabilities.md).
 [Changes from upstream](docs/customizations.md) lists every deviation from
-LiteLLM 1.106.6, the pull request that introduced it, and the files it touches.
+LiteLLM 1.109.5, the pull request that introduced it, and the files it touches.
 
 ## Work
 

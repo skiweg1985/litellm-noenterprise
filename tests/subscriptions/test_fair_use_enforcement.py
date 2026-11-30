@@ -36,8 +36,7 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
         self.enter(patch.object(counters, "proxy_db", return_value=None))
         self.enter(patch.dict(fair_use.quotas.snapshots, {}, clear=True))
         self.router = Mock(spec=litellm.Router)
-        self.router.cooldown_cache = Mock()
-        self.router.cooldown_cache.async_get_active_cooldowns = AsyncMock(return_value=[])
+        self.router.health.return_value.cooldowns.async_get_active_cooldowns = AsyncMock(return_value=[])
         self.data = {"metadata": {"user_api_key_user_id": "heavy"}}
         self.now = time.time()
 
@@ -104,11 +103,11 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
         named = {"model_name": "public", "litellm_params": {"model": "chatgpt/test", "litellm_credential_name": "cred"}}
         third = {"model_name": "public", "litellm_params": {"model": "chatgpt/test", "api_key": "chatgpt-account:c"}}
         self.enter(patch.object(enforcement, "_credential_values", return_value={"api_key": "chatgpt-account:b"}))
-        self.router.are_all_deployments_blocked.return_value = False
-        self.router.get_model_list.return_value = [direct, named]
+        self.router.health.return_value.all_blocked.return_value = False
+        self.router.registry.return_value.deployments.return_value = [direct, named]
         with self.assertRaises(enforcement.FairUseLimitExceeded):
             await _raise_if_model_fully_blocked(self.router, "public", None, self.data)
-        self.router.get_model_list.return_value.append(third)
+        self.router.registry.return_value.deployments.return_value.append(third)
         await _raise_if_model_fully_blocked(self.router, "public", None, self.data)
         self.assertEqual(await expand_candidates(self.router, [direct, named, third], self.data), [third])
         logger = SimpleNamespace(model_call_details={"litellm_params": self.data})
@@ -121,7 +120,7 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
             {"model_name": "public", "litellm_params": {"model": "chatgpt/gpt-5.4", "api_key": "chatgpt-account:a"}},
             {"model_name": "backup", "litellm_params": {"model": "openai/gpt-4o", "api_key": "synthetic"}},
         ], fallbacks=[{"public": ["backup"]}], num_retries=4)
-        self.addCleanup(router.discard)
+        self.addCleanup(router.retire)
         with patch.object(litellm, "acompletion", AsyncMock()) as provider:
             with self.assertRaises(enforcement.FairUseLimitExceeded):
                 await router.acompletion(model="public", messages=[{"role": "user", "content": "test"}], **self.data)
@@ -193,7 +192,7 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
 
         router = litellm.Router(model_list=[{"model_name": "test", "litellm_params": {"model": "openai/gpt-4o", "api_key": "synthetic"}}],
                                 num_retries=4, fallbacks=[{"test": ["backup"]}])
-        self.addCleanup(router.discard)
+        self.addCleanup(router.retire)
         rate = enforcement.FairUseLimitExceeded([(dict(id="primary", name="5-hour", window_seconds=18000, reset_at=self.now + 60), "Seat")])
         for error, code, kind in [(rate, 429, "fair_use_limit"), (enforcement.SubscriptionAccessDenied(), 403, "subscription_access_denied")]:
             attempt = AsyncMock(side_effect=error)
@@ -201,7 +200,7 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
                 await router.async_function_with_fallbacks(original_function=attempt, model="test", num_retries=4)
             attempt.assert_awaited_once()
             self.assertFalse(await record_failure(router, {}, error))
-            with patch.object(router.cooldown_cache, "add_deployment_to_cooldown") as add:
+            with patch.object(router.health().cooldowns, "add_deployment_to_cooldown") as add:
                 self.assertFalse(set_cooldown_deployments(router, error, code, deployment="test"))
                 self.assertFalse(router.deployment_callback_on_failure({"exception": error}, None, None, None))
                 add.assert_not_called()

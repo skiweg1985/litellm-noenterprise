@@ -98,7 +98,6 @@ litellm_settings:
 router_settings:
   routing_strategy: simple-shuffle
   num_retries: 2
-  allowed_fails: 3
   cooldown_time: 5
   routing_groups:
     - group_name: sol

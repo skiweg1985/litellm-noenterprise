@@ -1,14 +1,20 @@
+from collections.abc import Mapping
 from typing import Any, Final
 
 from litellm.exceptions import AuthenticationError
 from litellm.llms.openai.openai import OpenAIConfig
 from litellm.types.llms.openai import AllMessageValues
+from litellm.types.router import GenericLiteLLMParams
 
-from ..authenticator import Authenticator
+from ..authenticator import Authenticator, get_cached_authenticator, get_chatgpt_auth_file
 from ..common_utils import (
     GetAccessTokenError,
+    chatgpt_client_api_base,
     ensure_chatgpt_session_id,
+    get_chatgpt_client_credential,
     get_chatgpt_default_headers,
+    get_chatgpt_request_credential,
+    strip_chatgpt_client_credential_headers,
 )
 from .streaming_utils import ChatGPTToolCallNormalizer
 
@@ -19,9 +25,27 @@ class ChatGPTConfig(OpenAIConfig):
         api_key: str | None = None,
         api_base: str | None = None,
         custom_llm_provider: str = "openai",
+        authenticator: Authenticator | None = None,
     ) -> None:
         super().__init__()
-        self.authenticator = Authenticator()
+        self.authenticator = authenticator if authenticator is not None else Authenticator()
+
+    def _resolve_authenticator(
+        self, litellm_params: Mapping[str, object] | GenericLiteLLMParams | None
+    ) -> Authenticator:
+        auth_file: Final = get_chatgpt_auth_file(litellm_params)
+        return get_cached_authenticator(auth_file) if auth_file else self.authenticator
+
+    @staticmethod
+    def _get_access_token_or_raise(authenticator: Authenticator, model: str, llm_provider: str) -> str:
+        try:
+            return authenticator.get_access_token()
+        except GetAccessTokenError as e:
+            raise AuthenticationError(
+                model=model,
+                llm_provider=llm_provider,
+                message=str(e),
+            )
 
     def api_base_without_login(self) -> str:
         return self.authenticator.get_api_base()
@@ -32,9 +56,14 @@ class ChatGPTConfig(OpenAIConfig):
         api_base: str | None,
         api_key: str | None,
         custom_llm_provider: str,
+        litellm_params: Mapping[str, object] | GenericLiteLLMParams | None = None,
     ) -> tuple[str | None, str | None, str]:
+        client_credential: Final = get_chatgpt_request_credential(litellm_params)
+        if client_credential is not None:
+            return chatgpt_client_api_base(api_base), client_credential.access_token, custom_llm_provider
         # Subscription authentication: resolve the provider without a token;
-        # validate_environment fetches it per request.
+        # validate_environment fetches it per request. api_key stays the
+        # "chatgpt-account:<name>" reference and is never sent as a bearer token.
         dynamic_api_base: Final = self.authenticator.get_api_base()
         return dynamic_api_base, api_key, custom_llm_provider
 
@@ -44,35 +73,54 @@ class ChatGPTConfig(OpenAIConfig):
         api_base: str | None,
         api_key: str | None,
         custom_llm_provider: str,
+        litellm_params: Mapping[str, object] | GenericLiteLLMParams | None = None,
     ) -> tuple[str | None, str | None, str]:
-        return self._get_openai_compatible_provider_info(model, api_base, api_key, custom_llm_provider)
+        return self._get_openai_compatible_provider_info(model, api_base, api_key, custom_llm_provider, litellm_params)
 
     def validate_environment(
         self,
-        headers: dict,
+        headers: dict[str, str],
         model: str,
         messages: list[AllMessageValues],
         optional_params: dict,
-        litellm_params: dict,
+        litellm_params: dict[str, object],
         api_key: str | None = None,
         api_base: str | None = None,
-    ) -> dict:
+    ) -> dict[str, str]:
+        client_credential: Final = get_chatgpt_client_credential(headers)
+        if client_credential is not None:
+            return dict(
+                get_chatgpt_default_headers(
+                    client_credential.access_token,
+                    client_credential.account_id,
+                    ensure_chatgpt_session_id(litellm_params),
+                ),
+                **strip_chatgpt_client_credential_headers(headers),
+            )
         # Subscription authentication: api_key names the subscription; the token comes from its file.
+        # Upstream's chatgpt_auth_file and raw api_key paths are not used: a deployment must
+        # reference a registered subscription.
         try:
             authenticator: Final = Authenticator.for_request(litellm_params, api_key)
-            access_token: Final = authenticator.get_access_token()
         except GetAccessTokenError as e:
             raise AuthenticationError(model=model, llm_provider="chatgpt", message=str(e))
+        access_token: Final = self._get_access_token_or_raise(authenticator, model, "chatgpt")
         validated_headers: Final = super().validate_environment(
-            headers, model, messages, optional_params, litellm_params, access_token, api_base
+            dict(strip_chatgpt_client_credential_headers(headers)),
+            model,
+            messages,
+            optional_params,
+            litellm_params,
+            access_token,
+            api_base,
         )
 
-        account_id: Final = authenticator.get_account_id()
+        account_id: Final = authenticator.get_account_id(access_token)
         session_id: Final = ensure_chatgpt_session_id(litellm_params)
         default_headers: Final = get_chatgpt_default_headers(access_token, account_id, session_id)
         return {**default_headers, **validated_headers}
 
-    def post_stream_processing(self, stream: Any) -> Any:
+    def post_stream_processing(self, stream: Any) -> ChatGPTToolCallNormalizer:
         return ChatGPTToolCallNormalizer(stream)
 
     def map_openai_params(

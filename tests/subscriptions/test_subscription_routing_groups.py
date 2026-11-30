@@ -67,7 +67,7 @@ class RoutingGroupTests(unittest.IsolatedAsyncioTestCase):
             model_group_alias={"sol-sub2": "sol-sub"},
             routing_groups=[group],
         )
-        self.addCleanup(router.discard)
+        self.addCleanup(router.retire)
         self.router = router
         self.enter(patch.object(proxy_server, "llm_router", router))
 
@@ -154,7 +154,7 @@ class RoutingGroupTests(unittest.IsolatedAsyncioTestCase):
             {"model_name": "auto", "litellm_params": {"model": "auto_router/complexity_router",
                                                       "complexity_router_default_model": "tier"}},
         ])
-        self.addCleanup(router.discard)
+        self.addCleanup(router.retire)
         self.assertIsNone(await retry_policy(router, "auto", dict(self.data)))
         response = await router.acompletion(model="auto", messages=[{"role": "user", "content": "hi"}],
                                             mock_response="ok", **self.data)

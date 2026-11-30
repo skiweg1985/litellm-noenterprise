@@ -11,3 +11,6 @@ upstream/litellm/ui/litellm-dashboard/next-env.d.ts
 upstream/litellm/tests/e2e/ui/test-results/
 
 *.tsbuildinfo
+
+# Native LiteLLM extension built locally for tests
+upstream/litellm/litellm/rust_bridge/_native*.so
