@@ -4,17 +4,24 @@ test("saved settings fit a phone and keep credentials write-only", async ({
   page,
 }, testInfo) => {
   await openSettings(page);
-  const title = await page
+  // The warning banner can load at any time and moves both, so measure them in one call.
+  const { titleTop, lastTabEdge } = await page
     .getByRole("heading", { name: "OpenID Connect", exact: true })
-    .boundingBox();
-  const lastTabEdge = await page
-    .getByRole("tablist")
-    .getByRole("tab")
-    .evaluateAll((tabs) =>
-      Math.max(...tabs.map((tab) => tab.getBoundingClientRect().bottom)),
-    );
+    .evaluate((title) => ({
+      titleTop: title.getBoundingClientRect().top,
+      lastTabEdge: Math.max(
+        ...Array.from(
+          document.querySelectorAll('[role="tablist"] [role="tab"]'),
+          (tab) => tab.getBoundingClientRect().bottom,
+        ),
+      ),
+    }));
   expect(
-    title!.y,
+    Number.isFinite(lastTabEdge),
+    "Navigation tabs must be present",
+  ).toBeTruthy();
+  expect(
+    titleTop,
     "Wrapped navigation tabs must not overlap the settings heading",
   ).toBeGreaterThanOrEqual(lastTabEdge);
 
