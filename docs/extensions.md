@@ -473,6 +473,25 @@ worker.
 
 GPT-Live through OpenAI's own API and Responses delegation are not supported.
 
+### Try GPT-Live in the Playground
+
+Select the endpoint `/v1/live/sessions`, the model and a voice, then click
+**Connect** and speak. The page uses the WebSocket, so audio runs through the
+proxy, needs no direct UDP path to Azure and works with several workers. The
+browser sends the key as the WebSocket subprotocol
+`openai-insecure-api-key.<key>`, as on `/v1/realtime`.
+
+The microphone is available on HTTPS pages and on localhost only. The list
+contains the voices of OpenAI's Live API reference. Microsoft documents only
+the default, `marin`; Azure may refuse others. GPT-Live has no event for typed
+messages, so the pane has no text field. The page answers every delegation with
+the note that no tools are available. **Mute** keeps the session open and
+billed; **Disconnect** ends it.
+
+The endpoint lists models whose price entry names `/v1/live/sessions`. A
+deployment with another name needs `base_model: azure/gpt-live-1`. Azure
+Realtime models without known endpoints are offered on both endpoints.
+
 ## Translate speech with Azure Realtime Translate
 
 Azure Realtime Translate turns continuous speech into translated audio and
@@ -606,6 +625,17 @@ failure without cost.
 `/v1/realtime` with Bedrock models keeps upstream's translation to the OpenAI
 Realtime protocol.
 
+### Try Nova Sonic in the Playground
+
+Select the endpoint `/v1/realtime`, the model and one of Amazon's voices, then
+click **Connect**. The Playground uses the translated protocol with the voices
+of Nova 2 and 2.5 Sonic and declares the 24 kHz it sends through the proxy's
+`input_sample_rate_hertz` session setting. Clients that send `pcm16` without
+that setting are declared to Bedrock as 16 kHz. After the microphone was used,
+the page keeps the audio stream open with silence until you disconnect, because
+Nova needs a continuous stream to detect the end of a turn and to accept typed
+messages. Bedrock can bill this input.
+
 ## Provider behavior
 
 - ChatGPT accepts the standard client request shape and handles an upstream SSE
@@ -630,12 +660,15 @@ Realtime protocol.
 ```sh
 python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
 python3 scripts/test_openrouter_images.py litellm-noenterprise:1.109.5
+python3 scripts/test_playground_live.py litellm-noenterprise:1.109.5
 python3 scripts/test_identity.py litellm-noenterprise:1.109.5
 ```
 
 The OpenRouter browser check requires the pinned Playwright dependencies in
 `upstream/litellm/tests/e2e/ui` and exercises the public proxy API, named credential resolution, and
-PNG/JPEG/SVG rendering with a controlled provider fixture.
+PNG/JPEG/SVG rendering with a controlled provider fixture. The voice check needs the same
+dependencies and `openssl`. It runs the Playground with a synthetic microphone against a
+synthetic Azure and the real Bedrock translation with a replaced network client.
 
 Extension checks run installed code with synthetic accounts and local mock
 services. They require no real subscription, deployment credentials or external

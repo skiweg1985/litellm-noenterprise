@@ -65,10 +65,14 @@ const CAPABILITIES: Readonly<Record<EndpointType, Capabilities>> = {
   [EndpointType.A2A_AGENTS]: { ...BASE, target: "agent", guardrails: true, placeholder: "Send a message to the agent" },
   [EndpointType.MCP]: { ...BASE, target: "mcpTool", guardrails: true, textRequired: false },
   [EndpointType.REALTIME]: { ...BASE, guardrails: true, customHeaders: false },
+  [EndpointType.LIVE]: { ...BASE, customHeaders: false },
   [EndpointType.INTERACTIONS]: { ...BASE },
 };
 
 export const capabilitiesFor = (endpoint: EndpointType): Capabilities => CAPABILITIES[endpoint];
+
+export const isVoiceEndpoint = (endpoint: EndpointType): boolean =>
+  endpoint === EndpointType.REALTIME || endpoint === EndpointType.LIVE;
 
 export const ACCEPT_FOR: Readonly<Record<AttachKind, string>> = {
   chat: CHAT_ATTACHMENT_ACCEPT,

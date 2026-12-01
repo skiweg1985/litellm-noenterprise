@@ -53,6 +53,7 @@ test files.
 | [Model prices in the dashboard](#model-prices-in-the-dashboard)                                 | #66           | —                                                                             |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
+| [Playground voice models](#playground-voice-models)                                             | #68           | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
@@ -350,6 +351,29 @@ The image ships `catalog/model_prices_and_context_window.json` instead of the
 catalog of the imported release ([rules and update](upstream.md#model-catalog)).
 Files under `upstream/litellm` are unchanged. The image build replaces the
 packaged backup file and the copy embedded in the native extension.
+
+## Playground voice models
+
+Upstream's Playground opens every model with mode `realtime` on `/v1/realtime`,
+with OpenAI's speech voices. GPT-Live is not served there, and Nova Sonic
+refuses those voices and receives 24 kHz audio declared as 16 kHz. The proxy
+is unchanged.
+
+- New in `playground/components/`: `chat/VoicePane.tsx`,
+  `chat_ui/LivePlayground.tsx`, `chat_ui/liveProtocol.ts`,
+  `chat_ui/realtimeAudio.ts` and `chat_ui/realtimeVoices.ts` (voices per
+  protocol with their sources).
+- Endpoint `/v1/live/sessions`: `mode_endpoint_mapping.tsx`,
+  `chat_ui/chatConstants.ts`, `chat_ui/EndpointUtils.tsx`,
+  `chat/endpointCapabilities.ts`, `chat/dispatchRequest.ts`,
+  `chat/Composer.tsx` and `chat/PlaygroundChat.tsx`. `llm_calls/fetch_models.tsx`
+  keeps the `supported_endpoints` that `/model_group/info` reports.
+- `chat_ui/RealtimePlayground.tsx`: documented Realtime voices (without the
+  speech-only `fable`, `nova` and `onyx`), the reason of a closed connection,
+  and for Bedrock models Amazon's voices, `input_sample_rate_hertz`, silence
+  while the microphone is off and dropped speech on interruption.
+- `scripts/test_playground_live.py` runs the Playground against a synthetic
+  Azure and a replaced Bedrock network client.
 
 ## Dashboard fixes
 

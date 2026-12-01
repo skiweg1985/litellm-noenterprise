@@ -285,4 +285,111 @@ describe("RealtimePlayground", () => {
     expect(await screen.findByRole("button", { name: /Connect/i })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Type a message or use the mic...")).not.toBeInTheDocument();
   });
+
+  it("offers Nova Sonic its own voices and declares the rate it sends", async () => {
+    const user = userEvent.setup();
+    render(<RealtimePlayground {...props} providers={["bedrock"]} />);
+
+    await connect(user);
+    await act(async () => {
+      latestSocket().emit({ type: "session.created" });
+    });
+
+    const { session } = JSON.parse(latestSocket().sent[0]);
+    expect(session.voice).toBe("tiffany");
+    expect(session.input_sample_rate_hertz).toBe(24000);
+  });
+
+  it("sends Realtime models no setting of Nova Sonic", async () => {
+    const user = userEvent.setup();
+    render(<RealtimePlayground {...props} providers={["azure"]} />);
+
+    await connect(user);
+    await act(async () => {
+      latestSocket().emit({ type: "session.created" });
+    });
+
+    const { session } = JSON.parse(latestSocket().sent[0]);
+    expect(session.voice).toBe("alloy");
+    expect(session).not.toHaveProperty("input_sample_rate_hertz");
+  });
+
+  describe("with a microphone", () => {
+    const stopSource = vi.fn();
+
+    beforeEach(() => {
+      stopSource.mockReset();
+      vi.stubGlobal(
+        "AudioContext",
+        class {
+          currentTime = 0;
+          sampleRate = 24000;
+          destination = {};
+          close = vi.fn();
+          createBuffer = () => ({ getChannelData: () => new Float32Array(2), duration: 1 });
+          createBufferSource = () => ({ connect: vi.fn(), start: vi.fn(), stop: stopSource, buffer: null });
+          createMediaStreamSource = () => ({ connect: vi.fn() });
+          createScriptProcessor = () => ({ connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null });
+        },
+      );
+      const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] });
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    });
+
+    const appended = () => latestSocket().sent.filter((raw) => raw.includes("input_audio_buffer.append")).length;
+
+    const recordAndStop = async (providers: readonly string[]) => {
+      const user = userEvent.setup();
+      render(<RealtimePlayground {...props} providers={providers} />);
+      await connect(user);
+      await user.click(screen.getByTitle("Start recording"));
+      await user.click(await screen.findByTitle("Stop recording"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+      return user;
+    };
+
+    it("keeps Nova's audio stream open with silence after the microphone stops", async () => {
+      const user = await recordAndStop(["bedrock"]);
+
+      expect(appended()).toBeGreaterThan(0);
+      const before = latestSocket();
+      await user.click(screen.getByRole("button", { name: /Disconnect/i }));
+      const sent = before.sent.length;
+      await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+      expect(before.sent).toHaveLength(sent);
+    });
+
+    it("sends a Realtime model nothing after the microphone stops", async () => {
+      await recordAndStop(["azure"]);
+
+      expect(appended()).toBe(0);
+    });
+
+    it.each([
+      ["bedrock", 1],
+      ["azure", 0],
+    ])("drops queued speech of %s when the user interrupts: %d", async (provider, stops) => {
+      const user = userEvent.setup();
+      render(<RealtimePlayground {...props} providers={[provider]} />);
+      await connect(user);
+      await act(async () => {
+        latestSocket().emit({ type: "response.output_audio.delta", delta: btoa("\x00\x00\x00\x00") });
+        latestSocket().emit({ type: "input_audio_buffer.speech_started" });
+      });
+
+      expect(stopSource).toHaveBeenCalledTimes(stops);
+    });
+  });
+
+  it("shows the reason the proxy gives for ending the session", async () => {
+    const user = userEvent.setup();
+    render(<RealtimePlayground {...props} />);
+
+    await connect(user);
+    await act(async () => {
+      (latestSocket().onclose as ((event: { reason: string }) => void) | null)?.({ reason: "Internal server error" });
+    });
+
+    expect(screen.getByText("Disconnected: Internal server error")).toBeInTheDocument();
+  });
 });
