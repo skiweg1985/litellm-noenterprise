@@ -49,7 +49,11 @@ const response = {
     },
   ],
 };
-const params = "?start_date=2026-11-01T10:00:00Z&end_date=2026-11-01T11:00:00Z";
+vi.mock("@/lib/http/chatgptSubscriptions", () => ({
+  getSubscriptions: async () => ({ accounts: [], problems: [] }),
+}));
+const params =
+  "?subscription_id=5e29de88-cb41-42e8-a5fc-d7532817a5a4&start_date=2026-11-01T10:00:00Z&end_date=2026-11-01T11:00:00Z";
 
 describe("Observed subscription usage", () => {
   beforeEach(() => {
@@ -80,7 +84,7 @@ describe("Observed subscription usage", () => {
   it("applies UTC bounds through URL state and preserves the subscription filter", async () => {
     const onUrlUpdate = vi.fn();
     renderWithProviders(<Page />, {
-      searchParams: params + "&subscription_id=5e29de88-cb41-42e8-a5fc-d7532817a5a4&unrelated=keep",
+      searchParams: params + "&unrelated=keep",
       onUrlUpdate,
     });
     await screen.findByRole("heading", { name: "Team subscription" });
@@ -98,6 +102,23 @@ describe("Observed subscription usage", () => {
       ),
     );
     expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("unrelated")).toBe("keep");
+  });
+  it("compares all subscriptions and opens one from the list", async () => {
+    const onUrlUpdate = vi.fn();
+    renderWithProviders(<Page />, { onUrlUpdate });
+    expect(
+      await screen.findByRole("row", {
+        name: "View usage for Team subscription 2 3 1 1 View logs for Team subscription",
+      }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByText("Retired subscriptions (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "Team subscription" }));
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("subscription_id")).toBe(
+        "5e29de88-cb41-42e8-a5fc-d7532817a5a4",
+      ),
+    );
+    expect(await screen.findByRole("region", { name: "Usage for Team subscription" })).toBeVisible();
   });
   it("denies non-administrators without requesting usage", () => {
     auth.userRole = "internal_user";

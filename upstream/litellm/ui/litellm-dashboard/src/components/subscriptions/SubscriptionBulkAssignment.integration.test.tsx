@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders, testQueryClient } from "../../../tests/test-utils";
 import { getBulkAssignments, saveBulkAssignments } from "@/lib/http/subscriptionBulk";
 import { SubscriptionBulkAssignment } from "./SubscriptionBulkAssignment";
@@ -66,13 +67,12 @@ describe("bulk subscription assignment review", () => {
     expect(within(reserve).getByText("Original → New")).toBeVisible();
     const fixed = screen.getByRole("region", { name: "Model Stable" });
     expect(within(fixed).getByRole("checkbox", { name: "Select Stable" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Select Configured" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Select Configured" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(within(reserve).getByRole("checkbox", { name: "Select Assistant" }));
     fireEvent.click(within(fixed).getByRole("checkbox", { name: "Select Stable" }));
     expect(screen.getByRole("button", { name: "Save selected models" })).toBeDisabled();
-    fireEvent.change(within(fixed).getByRole("combobox", { name: "Change for Stable" }), {
-      target: { value: "replace" },
-    });
+    await userEvent.click(screen.getByRole("combobox", { name: "Change for Stable" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Replace the fixed subscription" }));
     expect(within(fixed).getByText("New")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save selected models" }));
     await waitFor(() =>
@@ -94,12 +94,11 @@ describe("bulk subscription assignment review", () => {
       .mockResolvedValueOnce({ results: [{ model_id: "fixed", status: "saved", message: "Stable saved." }] });
     renderWithProviders(<SubscriptionBulkAssignment accessToken="fixture" account="new-account" onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Stable" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Change for Stable" }), {
-      target: { value: "distribution" },
-    });
+    await userEvent.click(screen.getByRole("combobox", { name: "Change for Stable" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Distribute across current and new" }));
     fireEvent.click(screen.getByRole("button", { name: "Save selected models" }));
     expect(await screen.findByText("Catalog temporarily unavailable.")).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Select Assistant" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Select Assistant" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("button", { name: "Save selected models" }));
     expect(await screen.findByText("Stable saved.")).toBeVisible();
     expect(screen.getByText("Assistant saved.")).toBeVisible();

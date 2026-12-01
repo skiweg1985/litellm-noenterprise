@@ -4,6 +4,8 @@ import type { components } from "@/lib/http/subscriptions-schema";
 
 import { SUBSCRIPTION_DISTRIBUTION_DESCRIPTION, SUBSCRIPTION_DISTRIBUTION_ENABLED } from "./distributionDescription";
 import { SearchSelect } from "@/components/shared/SearchSelect";
+import { ArrowDown, ArrowUp, RefreshCw, X } from "lucide-react";
+import { ErrorMessage } from "./SubscriptionPage";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SubscriptionPicker, subscriptionProblem, useModelSubscriptions } from "./SubscriptionPicker";
@@ -74,7 +76,7 @@ export function SubscriptionAssignmentEditor({
         }}
         disabled={disabled}
       >
-        <SelectTrigger aria-label="Subscription routing mode">
+        <SelectTrigger className="w-full" aria-label="Subscription routing mode">
           <SelectValue>{SUBSCRIPTION_MODE_LABELS[value.mode]}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -105,46 +107,53 @@ export function SubscriptionAssignmentEditor({
                   subscriptionProblem(account) ||
                   models.map((model) => subscriptionProblem(account, model)).find(Boolean);
                 return (
-                  <li key={id} className="rounded-md border p-3 text-sm">
-                    <p className="font-medium break-words">
-                      {value.mode === "priority" ? `${index + 1}. ` : ""}
-                      {name}
-                    </p>
-                    <p className="text-muted-foreground">{problem || "Connected; routing availability is checked per model"}</p>
+                  <li key={id} className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium break-words">
+                        {value.mode === "priority" ? `${index + 1}. ` : ""}
+                        {name}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {problem || "Connected; routing availability is checked per model"}
+                      </p>
+                    </div>
                     {!disabled && (
-                      <div className="mt-2 flex flex-wrap gap-2">
+                      <div className="flex shrink-0 gap-1">
                         {value.mode === "priority" && (
                           <>
                             <Button
                               type="button"
-                              variant="outline"
-                              size="sm"
+                              variant="ghost"
+                              size="icon-sm"
+                              title="Move up"
                               aria-label={`Move ${name} up`}
                               disabled={index === 0}
                               onClick={() => move(index, -1)}
                             >
-                              Move up
+                              <ArrowUp />
                             </Button>
                             <Button
                               type="button"
-                              variant="outline"
-                              size="sm"
+                              variant="ghost"
+                              size="icon-sm"
+                              title="Move down"
                               aria-label={`Move ${name} down`}
                               disabled={index === selected.length - 1}
                               onClick={() => move(index, 1)}
                             >
-                              Move down
+                              <ArrowDown />
                             </Button>
                           </>
                         )}
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Remove"
                           aria-label={`Remove ${name}`}
                           onClick={() => updateIds(value.subscription_ids.filter((member) => member !== id))}
                         >
-                          Remove
+                          <X />
                         </Button>
                       </div>
                     )}
@@ -173,7 +182,7 @@ export function SubscriptionAssignmentEditor({
           {selected.length >= 16 && (
             <p className="text-sm text-muted-foreground">Up to 16 subscriptions can be assigned.</p>
           )}
-          {query.isError && <p role="alert">Subscriptions could not be loaded. Refresh and try again.</p>}
+          {query.isError && <ErrorMessage>Subscriptions could not be loaded. Refresh and try again.</ErrorMessage>}
           {!disabled && (
             <Button
               type="button"
@@ -182,6 +191,7 @@ export function SubscriptionAssignmentEditor({
               disabled={query.isFetching}
               onClick={() => void query.refetch()}
             >
+              <RefreshCw />
               Refresh subscriptions
             </Button>
           )}

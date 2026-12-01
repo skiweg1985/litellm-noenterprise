@@ -1,6 +1,12 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
+import { WalletCards } from "lucide-react";
+import { Meter, MeterIndicator, MeterTrack } from "@/components/shared/Meter";
+import { Page, PageContent } from "@/components/shared/Page";
+import { PageHeader, PageHeaderDescription, PageHeaderTitle } from "@/components/shared/PageHeader";
+import { StatusBadge } from "@/components/shared/table_cells/status_badge";
+import { ErrorMessage, LoadingCard } from "@/components/subscriptions/SubscriptionPage";
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
 import { getMySubscriptionUsage, type PersonalAccount } from "@/lib/http/subscriptionFairUse";
 import { policyNotice, windowTitle, localReset, percent } from "@/components/subscriptions/fair-use/presentation";
@@ -14,39 +20,43 @@ function PersonalUsage({ account }: { account: PersonalAccount }) {
         <CardTitle>
           <h2 className="break-words">{account.display_name}</h2>
         </CardTitle>
-        {!notice && account.windows.every((window) => !window.scarce) && <p>No limits are active.</p>}
+        {!notice && account.windows.every((window) => !window.scarce) && (
+          <p className="text-muted-foreground">No limits are active.</p>
+        )}
       </CardHeader>
       <CardContent>
         {notice ? (
-          <p>{notice}</p>
+          <p className="text-muted-foreground">{notice}</p>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-2">
             {account.windows.map((window) => {
               const reset = localReset(window.reset_at);
               return (
-                <section aria-label={windowTitle(window)} className="min-w-0 space-y-2" key={window.id}>
-                  <h3 className="font-semibold">{windowTitle(window)}</h3>
-                  <p>
+                <section aria-label={windowTitle(window)} className="min-w-0 space-y-3" key={window.id}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-medium">{windowTitle(window)}</h3>
+                    {window.throttled && (
+                      <StatusBadge tone="warning" label={reset ? "Limited until " + reset : "Limited"} />
+                    )}
+                  </div>
+                  <p className="tabular-nums">
                     Your share: {percent(window.share)} · Your allowance:{" "}
                     {window.factor === 0 ? "Exempt" : percent(window.allowance)}
                   </p>
                   {window.allowance > 0 && (
-                    <meter
-                      className="block h-3 w-full"
+                    <Meter
                       aria-label="Your share of your allowance"
-                      aria-valuetext={percent(window.share) + " of " + percent(window.allowance)}
+                      getAriaValueText={() => percent(window.share) + " of " + percent(window.allowance)}
                       min={0}
                       max={window.allowance}
                       value={Math.min(window.allowance, window.share)}
-                    />
+                    >
+                      <MeterTrack>
+                        <MeterIndicator tone={window.throttled ? "warning" : "default"} />
+                      </MeterTrack>
+                    </Meter>
                   )}
-                  {window.throttled ? (
-                    <p className="font-medium text-amber-700 dark:text-amber-300">
-                      {reset ? "Limited until " + reset : "Limited"}
-                    </p>
-                  ) : (
-                    reset && <p>Resets {reset}</p>
-                  )}
+                  {!window.throttled && reset && <p className="text-xs text-muted-foreground">Resets {reset}</p>}
                 </section>
               );
             })}
@@ -64,20 +74,28 @@ function Usage({ session }: { session: Session }) {
     ...polling,
   });
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
-      <h1 className="text-2xl font-semibold">My subscription usage</h1>
-      {query.isPending && <p role="status">Loading your usage…</p>}
-      {query.isError ? (
-        <p role="alert">Could not load your subscription usage.</p>
-      ) : (
-        query.data &&
-        (query.data.accounts.length ? (
-          query.data.accounts.map((account, i) => <PersonalUsage key={account.display_name + i} account={account} />)
+    <Page>
+      <PageHeader>
+        <PageHeaderTitle>
+          <WalletCards aria-hidden />
+          My subscription usage
+        </PageHeaderTitle>
+        <PageHeaderDescription>Your shares, allowances and reset times</PageHeaderDescription>
+      </PageHeader>
+      <PageContent>
+        {query.isPending && <LoadingCard label="Loading your usage…" />}
+        {query.isError ? (
+          <ErrorMessage>Could not load your subscription usage.</ErrorMessage>
         ) : (
-          <p>No subscriptions available to you.</p>
-        ))
-      )}
-    </div>
+          query.data &&
+          (query.data.accounts.length ? (
+            query.data.accounts.map((account, i) => <PersonalUsage key={account.display_name + i} account={account} />)
+          ) : (
+            <p className="text-sm text-muted-foreground">No subscriptions available to you.</p>
+          ))
+        )}
+      </PageContent>
+    </Page>
   );
 }
 export default function MySubscriptionUsagePage() {

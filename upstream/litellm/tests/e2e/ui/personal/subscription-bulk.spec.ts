@@ -129,7 +129,13 @@ test("a newly connected subscription offers reviewed bulk changes with conflicts
     await expect(fixed.getByRole("checkbox")).not.toBeChecked();
     await distribution.getByRole("checkbox").uncheck();
     await fixed.getByRole("checkbox").check();
-    await fixed.getByRole("combobox").selectOption("replace");
+    await fixed.getByRole("combobox").click();
+    await page
+      .getByRole("option", {
+        name: "Replace the fixed subscription",
+        exact: true,
+      })
+      .click();
     // A concurrent edit after the review must not be overwritten by this batch.
     expect(
       (

@@ -1,10 +1,21 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { MemberPicker, groupLabel } from "./MemberPicker";
+import { X, Users } from "lucide-react";
+import { ErrorMessage } from "../SubscriptionPage";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   type Access,
   type AdminAccount,
@@ -16,6 +27,7 @@ import {
 } from "@/lib/http/subscriptionFairUse";
 import { fairUseKey, type Session, useSaveSetting, useDirectoryNames } from "./queries";
 import { windowTitle } from "./presentation";
+import { cn } from "@/lib/cva.config";
 
 type PolicyProps = { session: Session; account: AdminAccount };
 const groups = ["teams", "users"] as const;
@@ -32,7 +44,7 @@ function Members({
 }) {
   const names = useDirectoryNames(session, access.users ?? []);
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={onChange ? "space-y-6" : "grid gap-4 pt-2 sm:grid-cols-2"}>
       {groups.map((group) => {
         const ids = access[group] ?? [];
         return (
@@ -46,22 +58,26 @@ function Members({
               />
             )}
             {!onChange && ids.length > 0 && <p className="font-medium">{groupLabel[group]}s</p>}
-            <ul className="space-y-1">
+            <ul className={onChange && ids.length ? "divide-y rounded-lg border" : "space-y-1"}>
               {ids.map((id) => {
                 const name = unknown[group]?.includes(id)
                   ? "Unknown " + groupLabel[group].toLowerCase() + " · " + id
                   : names[group].get(id) ?? id;
                 return (
-                  <li key={id} className="flex min-w-0 items-center justify-between gap-2">
-                    <span className="break-all">{name}</span>
+                  <li
+                    key={id}
+                    className={cn("flex min-w-0 items-center justify-between gap-2", onChange && "py-1 pr-1 pl-3")}
+                  >
+                    <span className="min-w-0 break-all">{name}</span>
                     {onChange && (
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon-sm"
+                        title="Remove"
                         aria-label={"Remove " + name}
                         onClick={() => onChange({ ...access, [group]: ids.filter((value) => value !== id) })}
                       >
-                        Remove
+                        <X />
                       </Button>
                     )}
                   </li>
@@ -84,12 +100,51 @@ function AccessEditor({ account, session, initial, close }: PolicyProps & { init
     close,
   );
   return (
-    <fieldset disabled={save.isPending} className="min-w-0 space-y-3">
+    <fieldset disabled={save.isPending} className="min-w-0 space-y-6">
+      {!access.teams?.length && !access.users?.length && (
+        <div className="flex items-start gap-3 rounded-lg bg-muted p-3">
+          <Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div>
+            <p className="font-medium">Everyone</p>
+            <p className="text-muted-foreground">Add a team or user to restrict access.</p>
+          </div>
+        </div>
+      )}
       <Members access={access} unknown={account.unknown_ids} session={session} onChange={setAccess} />
-      {!access.teams?.length && !access.users?.length && <p>Everyone</p>}
-      {save.isError && <p role="alert">Could not save access. Try again.</p>}
-      <Button onClick={() => save.mutate(access)}>Save access</Button>
+      {save.isError && <ErrorMessage>Could not save access. Try again.</ErrorMessage>}
+      <DialogFooter>
+        <Button variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button onClick={() => save.mutate(access)}>{save.isPending ? "Saving…" : "Save access"}</Button>
+      </DialogFooter>
     </fieldset>
+  );
+}
+
+function ThresholdField({
+  title,
+  value,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{title} (%)</FieldLabel>
+      <Input
+        id={id}
+        type="number"
+        min={1}
+        max={100}
+        required
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
   );
 }
 
@@ -112,42 +167,29 @@ function FairUseEditor({ account, session, initial, close }: PolicyProps & { ini
         save.mutate({ enabled, primary_threshold: Number(primary), secondary_threshold: Number(secondary) });
       }}
     >
-      <fieldset className="space-y-4" disabled={save.isPending}>
-        <label className="flex items-center gap-2">
-          <Switch checked={enabled} onCheckedChange={setEnabled} disabled={save.isPending} />
+      <fieldset className="space-y-6" disabled={save.isPending}>
+        <label className="flex items-center justify-between gap-3 font-medium">
           Enable fair use
+          <Switch checked={enabled} onCheckedChange={setEnabled} disabled={save.isPending} />
         </label>
-        <fieldset className="grid gap-3 sm:grid-cols-2">
-          <legend className="mb-1 font-medium">Start limiting at</legend>
-          {titles.primary && (
-            <label>
-              {titles.primary} (%)
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                required
-                value={primary}
-                onChange={(event) => setPrimary(event.target.value)}
-              />
-            </label>
-          )}
-          {titles.secondary && (
-            <label>
-              {titles.secondary} (%)
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                required
-                value={secondary}
-                onChange={(event) => setSecondary(event.target.value)}
-              />
-            </label>
-          )}
-        </fieldset>
-        {save.isError && <p role="alert">Could not save fair use. Try again.</p>}
-        <Button type="submit">Save fair use</Button>
+        {account.windows.length > 0 && (
+          <fieldset className="space-y-3">
+            <legend className="font-medium">Start limiting at</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {titles.primary && <ThresholdField title={titles.primary} value={primary} onChange={setPrimary} />}
+              {titles.secondary && (
+                <ThresholdField title={titles.secondary} value={secondary} onChange={setSecondary} />
+              )}
+            </div>
+          </fieldset>
+        )}
+        {save.isError && <ErrorMessage>Could not save fair use. Try again.</ErrorMessage>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit">{save.isPending ? "Saving…" : "Save fair use"}</Button>
+        </DialogFooter>
       </fieldset>
     </form>
   );
@@ -184,19 +226,26 @@ function PolicyDialog({
         if (!open && !saving) close();
       }}
     >
-      <DialogContent showCloseButton={!saving} className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent showCloseButton={!saving} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{kind === "access" ? "Edit access" : "Edit fair use"}</DialogTitle>
+          <DialogDescription className="break-words">{account.display_name}</DialogDescription>
         </DialogHeader>
         {query.isError && (
-          <p role="alert">
-            Could not load settings.{" "}
+          <div className="space-y-3">
+            <ErrorMessage>Could not load settings.</ErrorMessage>
             <Button variant="outline" onClick={() => void query.refetch()}>
               Retry
             </Button>
-          </p>
+          </div>
         )}
-        {query.isPending && <p role="status">Loading settings…</p>}
+        {query.isPending && (
+          <div role="status" className="space-y-3">
+            <span className="sr-only">Loading settings…</span>
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        )}
         {query.isSuccess && (
           <>
             {kind === "access" && access.data && (
@@ -218,37 +267,41 @@ export function PolicyCard({ account, session, retired }: PolicyProps & { retire
   const teams = account.access.teams?.length ?? 0;
   const users = account.access.users?.length ?? 0;
   return (
-    <section aria-label="Subscription settings" className="grid gap-3 rounded-lg border p-3 text-sm md:grid-cols-2">
-      <div className="min-w-0 space-y-1">
-        <h3 className="font-semibold">Access</h3>
-        {teams + users ? (
-          <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
-            <summary className="cursor-pointer">
-              {[
-                teams && teams + (teams === 1 ? " team" : " teams"),
-                users && users + (users === 1 ? " user" : " users"),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </summary>
-            {expanded && <Members access={account.access} unknown={account.unknown_ids} session={session} />}
-          </details>
-        ) : (
-          <p>Everyone</p>
-        )}
+    <section aria-label="Subscription settings" className="grid gap-6 border-t pt-6 text-sm md:grid-cols-2">
+      <div className="flex min-w-0 items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h3 className="font-medium">Access</h3>
+          {teams + users ? (
+            <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                {[
+                  teams && teams + (teams === 1 ? " team" : " teams"),
+                  users && users + (users === 1 ? " user" : " users"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </summary>
+              {expanded && <Members access={account.access} unknown={account.unknown_ids} session={session} />}
+            </details>
+          ) : (
+            <p className="text-muted-foreground">Everyone</p>
+          )}
+        </div>
         {!retired && (
           <Button size="sm" variant="outline" onClick={() => setEditing("access")}>
             Edit access
           </Button>
         )}
       </div>
-      <div className="space-y-1">
-        <h3 className="font-semibold">Fair use</h3>
-        <p>
-          {account.enabled ? "On" : "Off"}
-          {" · limits from "}
-          {account.windows.map((window) => window.threshold + "% (" + window.name + ")").join(", ")}
-        </p>
+      <div className="flex min-w-0 items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h3 className="font-medium">Fair use</h3>
+          <p className="text-muted-foreground">
+            {account.enabled ? "On" : "Off"}
+            {account.windows.length > 0 && " · limits from "}
+            {account.windows.map((window) => window.threshold + "% (" + window.name + ")").join(", ")}
+          </p>
+        </div>
         {!retired && (
           <Button size="sm" variant="outline" onClick={() => setEditing("fair-use")}>
             Edit fair use

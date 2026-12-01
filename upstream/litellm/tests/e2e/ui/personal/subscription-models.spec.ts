@@ -26,7 +26,7 @@ test("an administrator publishes a subscription model from its catalog and uses 
       const result = await api("/chatgpt/api/accounts");
       return result.data.accounts.find((row: { subscription_id: string }) => row.subscription_id === account.subscription_id)?.token_valid;
     }).toBe(true);
-    await page.goto("/ui/chatgpt-subscriptions/");
+    await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${account.subscription_id}`);
     await page.getByRole("region", { name: `Subscription ${label}`, exact: true }).getByRole("link", { name: "Add model gpt-5.4", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Add Model", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("combobox", { name: "ChatGPT subscription", exact: true })).toHaveValue(label);

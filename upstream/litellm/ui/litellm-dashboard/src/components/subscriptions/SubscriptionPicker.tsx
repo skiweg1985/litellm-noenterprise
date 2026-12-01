@@ -3,6 +3,8 @@
 import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { getSubscriptions, type SubscriptionAccount } from "@/lib/http/chatgptSubscriptions";
 import { SearchSelect } from "@/components/shared/SearchSelect";
+import { RefreshCw } from "lucide-react";
+import { ErrorMessage } from "./SubscriptionPage";
 import { Button } from "@/components/ui/button";
 
 export function useModelSubscriptions(accessToken: string | null) {
@@ -67,7 +69,7 @@ export function SubscriptionPicker({
         placeholder={query.isPending ? "Loading subscriptions…" : "Select a subscription"}
         emptyText="No connected subscription offers this model"
       />
-      {query.isError && <p role="alert">Subscriptions could not be loaded. Refresh and try again.</p>}
+      {query.isError && <ErrorMessage>Subscriptions could not be loaded. Refresh and try again.</ErrorMessage>}
       {!query.isError && problem && (
         <p role="status" className="text-sm text-muted-foreground">
           {problem}
@@ -81,6 +83,7 @@ export function SubscriptionPicker({
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >
+          <RefreshCw />
           Refresh subscriptions
         </Button>
       )}
