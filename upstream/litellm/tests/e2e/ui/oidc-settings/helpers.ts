@@ -33,6 +33,9 @@ export async function choose(
       index,
       `Option ${option} is offered by ${label}`,
     ).toBeGreaterThanOrEqual(0);
+    // The list is visible one animation frame before focus moves from the
+    // trigger to the selected option. The trigger ignores Home.
+    await expect(page.getByRole("option", { selected: true })).toBeFocused();
     await page.keyboard.press("Home");
     for (let step = 0; step < index; step++)
       await page.keyboard.press("ArrowDown");
