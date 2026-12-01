@@ -55,6 +55,7 @@ test files.
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
+| [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -346,12 +347,17 @@ prices are `null`, so saving a model could delete its prices.
   which the backport does not. Emptying a price field still removes the price,
   through `litellm_params`.
 
-## Planned removals
+## Removed upstream features
 
-- [#42](https://github.com/skiweg1985/litellm-noenterprise/issues/42):
-  remove the upstream upgrade banner and its unauthenticated request to the
-  GitHub releases API. It points to BerriAI releases that this distribution
-  does not install directly.
+- #46 (issue #42): no upgrade notice. Upstream's notice points to BerriAI
+  releases, which this distribution receives only through the reviewed vendor
+  import, and every proxy fetches release data from the upstream changelog and
+  the GitHub API. `components/Navbar/NotificationsBell/NotificationsBell.tsx`
+  (the upgrade banner's successor since 1.109.5) no longer looks up a release,
+  and `proxy/proxy_server.py` no longer registers `/get/latest_release_info`.
+  The `useLatestReleaseInfo` hook and
+  `ui_crud_endpoints/latest_release_endpoints.py` stay unused in the tree to
+  keep upstream merges small.
 
 ## Update checklist
 
