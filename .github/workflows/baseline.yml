@@ -3,6 +3,16 @@ name: Baseline image
 on:
   pull_request:
     branches: [main]
+  # Keeps the compiled native extension of main in the cache, which every pull request can read.
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - catalog/model_prices_and_context_window.json
+      - scripts/build_native.sh
+      - scripts/collect_crate_notices.py
+      - upstream/litellm/litellm-rust/**
+      - .github/workflows/baseline.yml
   workflow_dispatch:
 
 permissions:
@@ -12,14 +22,15 @@ concurrency:
   group: baseline-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGE: litellm-noenterprise:ci
+
 jobs:
-  baseline-amd64:
-    name: Linux AMD64 baseline
+  source:
+    name: Source history
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      IMAGE: litellm-noenterprise:ci
-      CI_LOG_DIR: ${{ github.workspace }}/ci-logs
+    timeout-minutes: 15
     steps:
       - name: Check out complete project history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,69 +47,194 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/baseline -v
           python3 scripts/audit_source.py --vendor-ref origin/vendor/litellm
+
+  build:
+    name: Build and audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Verify native AMD64 runner
         run: |
           test "$(uname -m)" = x86_64
           docker version
+      # Only an exact match is used: the key covers every input of the native stage.
+      - name: Look up the compiled native extension
+        id: native
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native
+          key: native-amd64-${{ hashFiles('Dockerfile', 'catalog/model_prices_and_context_window.json', 'scripts/build_native.sh', 'scripts/collect_crate_notices.py', 'upstream/litellm/litellm-rust/**') }}
+      - name: Compile the native extension
+        if: steps.native.outputs.cache-hit != 'true'
+        run: sh scripts/build_native.sh "$RUNNER_TEMP/native"
       - name: Build the community image
-        run: docker build --platform linux/amd64 --progress plain -t "$IMAGE" .
+        if: github.event_name != 'push'
+        run: docker build --platform linux/amd64 --progress plain --build-context native="$RUNNER_TEMP/native" -t "$IMAGE" .
       - name: Audit every final image layer and installed packages
+        if: github.event_name != 'push'
         run: |
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
           python3 scripts/audit_image.py "$IMAGE"
-      - name: Exercise the proxy and existing MCP entry points
-        run: python3 scripts/smoke_image.py "$IMAGE"
-      - name: Install pinned browser test dependencies
-        run: |
-          npm ci --prefix upstream/litellm/tests/e2e/ui --ignore-scripts --no-audit --no-fund
-          upstream/litellm/tests/e2e/ui/node_modules/.bin/playwright install --with-deps chromium
-      - name: Exercise personal connections in desktop and phone browsers
-        run: |
-          python3 scripts/test_identity.py "$IMAGE" --browser
-          python3 scripts/test_identity.py "$IMAGE" --browser --browser-admin-disabled
-      - name: Exercise native OIDC setup and shared-worker activation
-        run: |
-          python3 scripts/test_identity.py "$IMAGE" --oidc-settings --proxy-workers 2 --test-pattern test_oidc_settings.py
-          python3 scripts/test_identity.py "$IMAGE" --oidc-settings --oidc-empty-salt --test-pattern test_oidc_empty_salt.py
-          python3 scripts/test_identity.py "$IMAGE" --oidc-settings --browser --browser-proxy-port 0
-      - name: Exercise reviewed OIDC account linking
-        run: |
-          python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_oidc_linking.py
-          python3 scripts/test_identity.py "$IMAGE" --oidc-linking --browser --browser-proxy-port 0
-      - name: Exercise OpenRouter image generation through the API and Playground
-        run: python3 scripts/test_openrouter_images.py "$IMAGE"
-      - name: Exercise the Playground's voice models
-        run: python3 scripts/test_playground_live.py "$IMAGE"
-      - name: Exercise independent provider and subscription extensions
-        run: python3 scripts/test_extensions.py "$IMAGE"
-      - name: Exercise browser identity and provider-token API journeys
-        run: |
-          python3 scripts/test_identity.py "$IMAGE"
-          python3 scripts/test_identity.py "$IMAGE" --response-cache --test-pattern test_subscription_logs.py
-          python3 scripts/test_identity.py "$IMAGE" --reject-missing-master
-          python3 scripts/test_identity.py "$IMAGE" --test-pattern test_scope_profile.py --api-scope-name https://api.example.test/invoke --api-token-scope invoke --api-audience litellm-test --api-token-type at+jwt --master-key fixture.master.with-dots-and-sufficient-length
-          python3 scripts/test_identity.py "$IMAGE" --api-audience litellm-test --reject-invalid-api
-      - name: Exercise distributed subscriptions and cache attribution across proxy workers
-        run: |
-          python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --response-cache --test-pattern test_subscription_distribution.py
-          python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_reserves.py
-          python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_capacity.py
-          python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_headers.py
-          python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_conversion.py
-          python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_bulk.py
-      - name: Exercise unpriced model monitoring with a database and a controlled provider
-        run: python3 scripts/test_identity.py "$IMAGE" --response-cache --test-pattern test_unpriced_models.py
-      - name: Save the tested image
-        if: github.event_name == 'workflow_dispatch'
+      - name: Save the image for the test jobs
+        if: github.event_name != 'push'
         shell: bash
         run: |
           mkdir image
           tag="litellm-noenterprise:${GITHUB_SHA::12}"
           docker tag "$IMAGE" "$tag"
-          docker image save "$tag" | zstd -T0 -10 -q -o image/litellm-noenterprise-amd64.tar.zst
+          docker image save "$tag" | zstd -T0 -3 -q -o image/litellm-noenterprise-amd64.tar.zst
           cd image
           sha256sum litellm-noenterprise-amd64.tar.zst > SHA256SUMS
           echo "$tag" > IMAGE_TAG
+          cat SHA256SUMS IMAGE_TAG | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the image that is not tested yet
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: untested-image
+          path: image/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: ${{ matrix.name }}
+    needs: build
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Browser identity and provider-token API journeys
+            id: identity
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE"
+          - name: Identity options and subscription logs
+            id: identity-options
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE" --response-cache --test-pattern test_subscription_logs.py
+              python3 scripts/test_identity.py "$IMAGE" --reject-missing-master
+              python3 scripts/test_identity.py "$IMAGE" --test-pattern test_scope_profile.py --api-scope-name https://api.example.test/invoke --api-token-scope invoke --api-audience litellm-test --api-token-type at+jwt --master-key fixture.master.with-dots-and-sufficient-length
+              python3 scripts/test_identity.py "$IMAGE" --api-audience litellm-test --reject-invalid-api
+          - name: Distributed subscriptions across proxy workers
+            id: subscriptions-distributed
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --response-cache --test-pattern test_subscription_distribution.py
+              python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_reserves.py
+          - name: Subscription capacity, headers and models without a price
+            id: subscriptions-other
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_capacity.py
+              python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_headers.py
+              python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_conversion.py
+              python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_bulk.py
+              python3 scripts/test_identity.py "$IMAGE" --response-cache --test-pattern test_unpriced_models.py
+          - name: Personal connections in desktop and phone browsers
+            id: browser
+            browser: true
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE" --browser
+              python3 scripts/test_identity.py "$IMAGE" --browser --browser-admin-disabled
+          - name: OIDC setup and account linking
+            id: oidc
+            browser: true
+            commands: |
+              python3 scripts/test_identity.py "$IMAGE" --oidc-settings --proxy-workers 2 --test-pattern test_oidc_settings.py
+              python3 scripts/test_identity.py "$IMAGE" --oidc-settings --oidc-empty-salt --test-pattern test_oidc_empty_salt.py
+              python3 scripts/test_identity.py "$IMAGE" --oidc-settings --browser --browser-proxy-port 0
+              python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_oidc_linking.py
+              python3 scripts/test_identity.py "$IMAGE" --oidc-linking --browser --browser-proxy-port 0
+          - name: Proxy, extensions and Playground
+            id: extensions
+            browser: true
+            commands: |
+              python3 scripts/smoke_image.py "$IMAGE"
+              python3 scripts/test_openrouter_images.py "$IMAGE"
+              python3 scripts/test_playground_live.py "$IMAGE"
+              python3 scripts/test_extensions.py "$IMAGE"
+    env:
+      CI_LOG_DIR: ${{ github.workspace }}/ci-logs
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Download the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: untested-image
+          path: ${{ runner.temp }}/image
+      - name: Load the image
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/image"
+          sha256sum -c SHA256SUMS
+          zstd -dc litellm-noenterprise-amd64.tar.zst | docker load
+          docker tag "$(cat IMAGE_TAG)" "$IMAGE"
+          rm litellm-noenterprise-amd64.tar.zst
+      - name: Install pinned browser test dependencies
+        if: matrix.browser
+        shell: bash
+        # The package mirrors time out now and then; that says nothing about the change under test.
+        run: |
+          npm ci --prefix upstream/litellm/tests/e2e/ui --ignore-scripts --no-audit --no-fund
+          for attempt in 1 2 3; do
+            upstream/litellm/tests/e2e/ui/node_modules/.bin/playwright install --with-deps chromium && exit 0
+            echo "Attempt $attempt failed"
+            sleep 15
+          done
+          exit 1
+      - name: Run the tests
+        shell: bash
+        run: ${{ matrix.commands }}
+      - name: Keep browser evidence and container logs from a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baseline-failure-evidence-${{ matrix.id }}
+          path: |
+            ci-logs/
+            upstream/litellm/tests/e2e/ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  baseline-amd64:
+    name: Linux AMD64 baseline
+    needs: [source, build, test]
+    # always(): a skipped job would count as passed, so a failed dependency must fail this one.
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ needs.source.result }} ${{ needs.build.result }} ${{ needs.test.result }}
+        run: test "$RESULTS" = "success success success"
+      - name: Download the tested image
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: untested-image
+          path: image
+      - name: Verify the tested image
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cd image
+          sha256sum -c SHA256SUMS
           cat SHA256SUMS IMAGE_TAG | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload the tested image
         if: github.event_name == 'workflow_dispatch'
@@ -108,14 +244,4 @@ jobs:
           path: image/
           compression-level: 0
           if-no-files-found: error
-          retention-days: 14
-      - name: Keep browser evidence and container logs from a failed run
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: baseline-failure-evidence
-          path: |
-            ci-logs/
-            upstream/litellm/tests/e2e/ui/test-results/
-          if-no-files-found: ignore
           retention-days: 14
