@@ -1,10 +1,7 @@
 "use client";
 
 import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails";
-import {
-  type LatestReleaseInfo,
-  useLatestReleaseInfo,
-} from "@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo";
+import type { LatestReleaseInfo } from "@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo";
 import {
   markAnnouncementRead,
   useAnnouncementRead,
@@ -123,6 +120,6 @@ export const NotificationsBellView: React.FC<NotificationsBellViewProps> = ({ cu
 
 export const NotificationsBell: React.FC<{ accessToken: string | null }> = ({ accessToken }) => {
   const { data: healthData } = useHealthReadinessDetails(accessToken);
-  const { data: latestRelease } = useLatestReleaseInfo(accessToken);
-  return <NotificationsBellView currentVersion={healthData?.litellm_version} latestRelease={latestRelease} />;
+  // No upstream upgrade notice: the proxy does not serve /get/latest_release_info.
+  return <NotificationsBellView currentVersion={healthData?.litellm_version} latestRelease={null} />;
 };
