@@ -51,6 +51,9 @@ for relative, expected in notice_manifest['files'].items():
     assert hashlib.sha256((notices/relative).read_bytes()).hexdigest() == expected, relative
     assert hashlib.sha256((browser_notices/relative).read_bytes()).hexdigest() == expected, relative
 import litellm.rust_bridge._native
+packaged = (files('litellm')/'model_prices_and_context_window_backup.json').read_bytes()
+assert hashlib.sha256(packaged).hexdigest() == sys.argv[3], 'Packaged model catalog differs from catalog/'
+assert litellm.rust_bridge._native.bundled_model_cost_map() == packaged, 'Native model catalog differs from the packaged one'
 crate_notices = notices/'rust'
 crate_manifest = json.loads((crate_notices/'manifest.json').read_text())
 assert crate_manifest['format'] == 1 and crate_manifest['root'] == 'litellm-python-bridge'
@@ -61,5 +64,6 @@ assert not Path('/usr/local/lib/node_modules/npm').exists(), 'Build npm tooling 
 print('Native extension, installed distributions, rebuilt runtime assets, project/upstream licenses, and retained Node/dashboard/Rust crate notices verified')
 """
 subprocess.run(['docker','run','--rm','--network','none','--entrypoint','python',args.image,'-c',script,
-                (root/'LICENSE').read_bytes().hex(), (root/'upstream/litellm/LICENSE').read_bytes().hex()],check=True)
+                (root/'LICENSE').read_bytes().hex(), (root/'upstream/litellm/LICENSE').read_bytes().hex(),
+                json.loads((root/'catalog/source.json').read_text())['catalog_sha256']],check=True)
 print(f'PASS: {count} image layers contain no excluded LiteLLM enterprise package paths')
