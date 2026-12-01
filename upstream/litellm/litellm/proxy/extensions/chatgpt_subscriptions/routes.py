@@ -8,6 +8,7 @@ import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from ..route_table import occupied_paths
 from . import admin, bulk_assignment, fair_use_api, observed_usage
 from .fair_use import quotas
 from .accounts import Accounts
@@ -78,9 +79,7 @@ def watch_with_server(app, accounts):
 def register(app, accounts=None, services=None, admin_dependency=None, watch=True, catalogs=None):
     """services and catalogs map account names to quota and models lookups; one per account by default."""
     deployments = admin.chatgpt_deployments
-    if getattr(app.state, "chatgpt_subscriptions_registered", False) or any(
-        getattr(route, "path", "") in PATHS for route in app.routes
-    ):
+    if getattr(app.state, "chatgpt_subscriptions_registered", False) or occupied_paths(app).intersection(PATHS):
         raise RuntimeError("ChatGPT monitoring route collision.")
     accounts = accounts if accounts is not None else Accounts()
     services = services or {
