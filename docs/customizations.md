@@ -54,6 +54,7 @@ test files.
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
+| [Model prices in the dashboard](#model-prices-in-the-dashboard)                                 | #66           | —                                                                             |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -339,6 +340,8 @@ prices are `null`, so saving a model could delete its prices.
   through `litellm_params`.
 
 ## Model prices in the dashboard
+
+Introduced in #66.
 
 The model table and the model page also show prices per second of input and
 prices per audio token. Upstream 1.109.5 shows only text token prices and
