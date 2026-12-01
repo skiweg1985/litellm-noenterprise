@@ -51,7 +51,9 @@ test files.
 | [GPT-Live voice sessions on Azure](#gpt-live-on-azure)                                          | #35, #37      | [extensions.md](extensions.md#talk-to-gpt-live-on-azure)                      |
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
+| [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
+| [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -302,12 +304,39 @@ Introduced in #45 (spec #44).
   `runtime/requirements.in` and the lock. This also enables upstream's
   `/v1/realtime` for Bedrock models.
 
+## Model catalog
+
+Introduced in #64 (spec #61).
+
+The image ships `catalog/model_prices_and_context_window.json` instead of the
+catalog of the imported release ([rules and update](upstream.md#model-catalog)).
+Files under `upstream/litellm` are unchanged. The image build replaces the
+packaged backup file and the copy embedded in the native extension.
+
 ## Dashboard fixes
 
 - #41: tables with `fillHeight` (`components/shared/DataTable/DataTable.tsx`)
   fill the viewport only from the `md` breakpoint. On phones, the toolbar,
   banners and pagination collapsed the rows behind the sticky header; there the
   table now keeps its natural height and the page scrolls.
+
+## Model price updates
+
+Introduced in #60.
+
+The proxy reads a `null` price in `model_info` as a request to remove that
+price. The dashboard sends back the `model_info` it loaded, in which unset
+prices are `null`, so saving a model could delete its prices.
+
+- `proxy/management_endpoints/model_management_endpoints.py`: a price sent in
+  `litellm_params` takes precedence over `null` in `model_info`. Backport of
+  [BerriAI/litellm#48746](https://github.com/BerriAI/litellm/pull/48746) with
+  its tests. Upstream includes it from 1.112.0-rc.1; drop this part with that update.
+- `utils/modelPricingInfo.ts` and `modelPatchUpdateCall` in
+  `components/networking.tsx`: the dashboard no longer sends unset prices in
+  `model_info`. This covers data that became stale after the page was loaded,
+  which the backport does not. Emptying a price field still removes the price,
+  through `litellm_params`.
 
 ## Planned removals
 
