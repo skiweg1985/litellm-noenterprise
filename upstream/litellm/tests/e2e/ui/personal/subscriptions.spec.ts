@@ -99,21 +99,25 @@ test("administrators create, rename, disconnect and retire subscriptions without
   // Reload proves creation persists at the installed API; no provider login is started.
   await page.reload();
   await expect(account).toBeVisible();
-  await account.getByRole("button", {name: "Rename", exact: true}).click();
+  await account.getByRole("button", {name: /^More actions for /}).click();
+  await page.getByRole("menuitem", {name: "Rename", exact: true}).click();
   await page.getByRole("textbox", {name: "Subscription name", exact: true}).fill(renamed);
   await page.getByRole("button", {name: "Save name", exact: true}).click();
   const updated = page.getByRole("region", {name: `Subscription ${renamed}`, exact: true});
   await expect(updated).toBeVisible();
-  await updated.getByRole("button", {name: "Disconnect", exact: true}).click();
+  await updated.getByRole("button", {name: /^More actions for /}).click();
+  await page.getByRole("menuitem", {name: "Disconnect", exact: true}).click();
   await expect(page.getByRole("dialog").getByRole("region", {name: "Affected models"})).toContainText("No models assigned.");
   await page.getByRole("dialog").getByRole("button", {name: "Confirm", exact: true}).click();
   await expect(updated).toContainText("Disconnected");
   await expect(updated.getByRole("button", {name: "Start sign-in", exact: true})).toBeVisible();
-  await updated.getByRole("button", {name: "Retire subscription", exact: true}).click();
+  await updated.getByRole("button", {name: /^More actions for /}).click();
+  await page.getByRole("menuitem", {name: "Retire subscription", exact: true}).click();
   await expect(page.getByRole("dialog")).toContainText("Its history remains available.");
   await page.getByRole("dialog").getByRole("button", {name: "Confirm", exact: true}).click();
   await expect(updated).not.toBeVisible();
   await page.getByText(/^Retired subscriptions \(/).click();
+  await page.getByRole("navigation", {name: "Subscriptions", exact: true}).getByRole("button", {name: renamed, exact: true}).click();
   await expect(updated).toBeVisible();
   await expect(updated).toContainText("Retired");
   await expect(updated.getByRole("button")).toHaveCount(0);

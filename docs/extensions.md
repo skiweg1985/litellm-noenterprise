@@ -33,8 +33,12 @@ aliases; their editable display names are separate from immutable IDs.
 Both confirmations show the currently assigned models. Retirement does not
 silently reassign those models. A request that has already obtained credentials
 may finish; these controls do not cancel an in-flight provider request or revoke
-the provider's grant remotely. Retired entries remain visible under **Retired
-subscriptions**.
+the provider's grant remotely. Retired entries remain available under **Retired
+subscriptions** below the list of active subscriptions.
+
+The page shows one subscription at a time. Choose it from the list or step through
+with the arrows; the choice is kept in the URL and in **Fair use** and **Observed
+usage**. **Rename**, **Disconnect** and **Retire** are in the card's actions menu.
 
 Each account keeps an opaque connection revision. Confirming a different provider
 identity changes the revision; token renewal and display-name changes do not.
@@ -51,7 +55,7 @@ only if unattended device-authorization initiation is desired. Existing signed-i
 accounts refresh in the background. Starting the unconfigured image does not
 connect a ChatGPT account or consume subscription quota.
 
-To publish a model in the dashboard, choose **Add model** beside an available
+To publish a model in the dashboard, choose **Add** beside an available
 model on the subscription card. The native model form preselects the subscription
 and model; choose a unique public model name and save. Alternatively, select
 **ChatGPT Subscription** in **Models + Endpoints → Add Model**, then choose a

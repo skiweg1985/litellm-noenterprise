@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { ErrorMessage } from "./SubscriptionPage";
 import { Button } from "@/components/ui/button";
 import { getSubscriptionAvailability } from "@/lib/http/chatgptSubscriptions";
 
@@ -40,9 +42,9 @@ export function SubscriptionAvailability({
   const query = useQuery(options);
   const value = query.isError ? undefined : query.data;
   return (
-    <section aria-label="Saved model routing availability" className="space-y-2 text-sm">
+    <section aria-label="Saved model routing availability" className="space-y-3 rounded-lg border p-4 text-sm">
       <h3 className="font-medium">Saved model routing availability</h3>
-      {query.isError && <p role="alert">Routing availability could not be checked. Refresh to try again.</p>}
+      {query.isError && <ErrorMessage>Routing availability could not be checked. Refresh to try again.</ErrorMessage>}
       {query.isPending && <p>Checking routing availability…</p>}
       {value && (
         <>
@@ -71,6 +73,7 @@ export function SubscriptionAvailability({
         disabled={query.isFetching}
         onClick={() => void query.refetch()}
       >
+        <RefreshCw />
         Refresh routing availability
       </Button>
     </section>

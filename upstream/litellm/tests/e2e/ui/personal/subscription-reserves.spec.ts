@@ -33,7 +33,7 @@ test("administrators create and reorder a preferred subscription with reserves i
         return overview.data.accounts.find((row: { subscription_id: string }) => row.subscription_id === created.data.subscription_id)?.token_valid;
       }).toBe(true);
     }
-    await page.goto("/ui/chatgpt-subscriptions/");
+    await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${accounts[0].subscription_id}`);
     await page.getByRole("region", { name: `Subscription ${accounts[0].display_name}`, exact: true }).getByRole("link", { name: "Add model gpt-5.4", exact: true }).click();
     await page.getByRole("combobox", { name: "Subscription routing mode", exact: true }).click();
     await page.getByRole("option", { name: "Preferred subscription with reserves", exact: true }).click();
@@ -80,11 +80,12 @@ test("administrators create and reorder a preferred subscription with reserves i
     await expect(routing.getByRole("status")).toContainText("No assigned subscription is currently eligible");
     await expect(routing.getByText(/Cooling down/)).toHaveCount(2);
     await expect(routing.getByText(/This worker only/)).toBeVisible();
-    await page.goto("/ui/chatgpt-subscriptions/");
+    await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${accounts[0].subscription_id}`);
     // The original primary is now the secondary member after reordering.
     const secondary = page.getByRole("region", { name: `Subscription ${accounts[0].display_name}`, exact: true });
     for (const action of ["Disconnect", "Retire subscription"]) {
-      await secondary.getByRole("button", { name: action, exact: true }).click();
+      await secondary.getByRole("button", { name: /^More actions for / }).click();
+      await page.getByRole("menuitem", { name: action, exact: true }).click();
       await expect(page.getByRole("region", { name: "Affected models", exact: true })).toContainText(modelName);
       await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
     }

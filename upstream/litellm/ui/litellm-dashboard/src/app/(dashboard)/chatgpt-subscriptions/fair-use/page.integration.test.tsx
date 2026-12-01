@@ -81,6 +81,8 @@ beforeEach(() => {
               },
             ],
           });
+        case "/chatgpt/api/accounts":
+          return Response.json({ accounts: [], problems: [] });
         case "/chatgpt/api/fair-use/factors":
           if (body) factors = body;
           return Response.json(factors);
@@ -115,14 +117,17 @@ it("renders both windows, resolved user shares and an unavailable quota", async 
   const account = within(await screen.findByRole("region", { name: "Research" }));
   const short = within(account.getByRole("region", { name: "5-hour window" }));
   expect(short.getByText("90% used · limits from 60%")).toBeVisible();
-  expect(short.getByText("Limited", { selector: "strong" })).toBeVisible();
+  expect(short.getAllByText("Limited")[0]).toBeVisible();
   expect(short.getByText("Resets " + reset.toLocaleString(undefined, resetFormat))).toBeVisible();
   expect(await short.findByRole("row", { name: "alex@example.test 45% 40% 2 Limited" })).toBeVisible();
   expect(
     within(account.getByRole("region", { name: "Weekly window" })).getByText("2% used · limits from 80%"),
   ).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^Offline/ }));
   expect(
-    within(screen.getByRole("region", { name: "Offline" })).getByText("Fair use paused – quota data unavailable"),
+    within(await screen.findByRole("region", { name: "Offline" })).getByText(
+      "Fair use paused – quota data unavailable",
+    ),
   ).toBeVisible();
 });
 

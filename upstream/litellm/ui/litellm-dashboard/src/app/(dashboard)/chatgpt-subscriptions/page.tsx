@@ -3,8 +3,16 @@
 import { PolicyCard } from "@/components/subscriptions/fair-use/PolicyCard";
 import { useFairUseStatus } from "@/components/subscriptions/fair-use/queries";
 import Link from "next/link";
+import { Plus, RefreshCw } from "lucide-react";
+import { AccountActions, type RequestAction } from "@/components/subscriptions/AccountActions";
+import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
+import { Meter, MeterIndicator, MeterTrack } from "@/components/shared/Meter";
+import { StatusBadge, type StatusTone } from "@/components/shared/table_cells/status_badge";
+import { ErrorMessage, LoadingCard, SubscriptionPage } from "@/components/subscriptions/SubscriptionPage";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { SubscriptionBrowser, selectSubscription } from "@/components/subscriptions/SubscriptionBrowser";
 import { SubscriptionBulkAssignment } from "@/components/subscriptions/SubscriptionBulkAssignment";
-import { subscriptionLogsLink } from "@/components/logs/request/subscriptionLogRouting";
+import { subscriptionLogsLink, useSubscriptionLogRouting } from "@/components/logs/request/subscriptionLogRouting";
 import { subscriptionModelHref } from "@/components/subscriptions/modelPrefill";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, UseMutationOptions, UseQueryOptions } from "@tanstack/react-query";
@@ -24,7 +32,7 @@ import {
   SubscriptionOverview,
 } from "@/lib/http/chatgptSubscriptions";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -75,26 +83,32 @@ function verificationLink(value: string): string | null {
   }
 }
 
+function quotaTone(remaining: number) {
+  if (remaining <= 0) return "over";
+  return remaining <= 20 ? "warning" : "default";
+}
+
 function WindowQuota({ window }: { window: QuotaWindow }) {
   const remaining = window.remaining_percent;
   const duration = window.window_seconds;
   let label = "Window";
   if (duration) label = duration % 86400 === 0 ? `${duration / 86400} days` : `${Math.round(duration / 3600)} hours`;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <p className="flex flex-wrap justify-between gap-2 text-sm">
         <span>{label}</span>
-        <span>{remaining == null ? "Unknown" : `${Math.round(remaining)}% remaining`}</span>
+        <span className="font-medium tabular-nums">
+          {remaining == null ? "Unknown" : `${Math.round(remaining)}% remaining`}
+        </span>
       </p>
       {remaining != null && (
-        <progress
-          className="h-2 w-full"
-          max={100}
-          value={Math.max(0, Math.min(100, remaining))}
-          aria-label={`${label} quota remaining`}
-        />
+        <Meter value={Math.max(0, Math.min(100, remaining))} aria-label={`${label} quota remaining`}>
+          <MeterTrack>
+            <MeterIndicator tone={quotaTone(remaining)} />
+          </MeterTrack>
+        </Meter>
       )}
-      <p className="text-xs text-muted-foreground">Resets {date(window.reset_at)}</p>
+      {window.reset_at && <p className="text-xs text-muted-foreground">Resets {date(window.reset_at)}</p>}
     </div>
   );
 }
@@ -106,8 +120,6 @@ type ActionRequest = {
   description?: string;
 };
 
-type RequestAction = (steps: SubscriptionAction[], title?: string, description?: string) => void;
-
 function DeviceSignIn({ account, busy }: { account: SubscriptionAccount; busy: boolean }) {
   const verification = account.login && verificationLink(account.login.verification_url);
   const [copyState, setCopyState] = useState("");
@@ -115,21 +127,23 @@ function DeviceSignIn({ account, busy }: { account: SubscriptionAccount; busy: b
     <>
       {" "}
       {account.state === "login_pending" && account.login && (
-        <section className="space-y-2 rounded-lg border p-4" aria-label="Device sign-in">
+        <section className="space-y-4 rounded-lg bg-muted p-4" aria-label="Device sign-in">
           <p>
             Enter this code at the provider to sign in to <strong>{subscriptionName(account)}</strong>.
           </p>
-          <p className="break-all font-mono text-xl font-semibold" aria-label="Sign-in code">
+          <p className="break-all font-mono text-2xl font-semibold tracking-wider" aria-label="Sign-in code">
             {account.login.user_code}
           </p>
-          {verification ? (
-            <a className="text-primary underline" href={verification} target="_blank" rel="noopener noreferrer">
-              Open sign-in page
-            </a>
-          ) : (
-            <p role="alert">The provider did not return a secure sign-in URL.</p>
-          )}
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
+            {verification ? (
+              <a className={buttonVariants()} href={verification} target="_blank" rel="noopener noreferrer">
+                Open sign-in page
+              </a>
+            ) : (
+              <p role="alert" className="text-destructive">
+                The provider did not return a secure sign-in URL.
+              </p>
+            )}
             <Button
               variant="outline"
               disabled={busy}
@@ -144,7 +158,7 @@ function DeviceSignIn({ account, busy }: { account: SubscriptionAccount; busy: b
             >
               Copy code
             </Button>
-            <span className="ml-2 text-sm" role="status">
+            <span className="text-sm text-muted-foreground" role="status">
               {copyState}
             </span>
           </div>
@@ -176,8 +190,11 @@ function PendingAccount({
     <>
       {" "}
       {account.pending_account && (
-        <section className="space-y-3 rounded-lg border border-amber-500 p-4" aria-label="Pending account replacement">
-          <h3 className="font-semibold">A different account is waiting for confirmation</h3>
+        <section
+          className="space-y-4 rounded-lg border border-warning/20 bg-warning/5 p-4"
+          aria-label="Pending account replacement"
+        >
+          <h3 className="font-medium">A different account is waiting for confirmation</h3>
           <p className="text-sm">
             {account.token_valid
               ? "The current account remains active until you decide."
@@ -186,14 +203,14 @@ function PendingAccount({
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0 break-words">
-              <h4 className="font-medium">Current account</h4>
+              <h4 className="text-xs text-muted-foreground">Current account</h4>
               <p>{account.known_account?.email || "—"}</p>
-              <p className="text-sm">{workspace(account.known_account)}</p>
+              <p className="text-muted-foreground">{workspace(account.known_account)}</p>
             </div>
             <div className="min-w-0 break-words">
-              <h4 className="font-medium">New account</h4>
+              <h4 className="text-xs text-muted-foreground">New account</h4>
               <p>{account.pending_account.email || "—"}</p>
-              <p className="text-sm">{workspace(account.pending_account)}</p>
+              <p className="text-muted-foreground">{workspace(account.pending_account)}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -219,29 +236,48 @@ function PendingAccount({
   );
 }
 
-function SubscriptionModels({ account }: { account: SubscriptionAccount }) {
+function SubscriptionModels({
+  account,
+  busy,
+  assign,
+}: {
+  account: SubscriptionAccount;
+  busy: boolean;
+  assign?: (account: SubscriptionAccount) => void;
+}) {
   const canAddModel = account.token_valid && !account.retired && account.subscription_id;
   return (
-    <section className="space-y-2">
-      <h3 className="font-semibold">Subscription models</h3>
+    <section className="space-y-3 border-t pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">Subscription models</h3>
+        {account.token_valid && assign && (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => assign(account)}>
+            Assign to models
+          </Button>
+        )}
+      </div>
       {account.available_models ? (
         <>
-          <ul className="flex flex-wrap gap-2">
+          <ul className="grid gap-x-6 md:grid-cols-2 2xl:grid-cols-3">
             {account.available_models.models.map((model) => (
               <li
                 key={model.slug}
-                className="max-w-full break-words rounded-md border px-2 py-1 text-sm"
+                className="flex min-h-10 min-w-0 items-center gap-3 border-b py-1 text-sm"
                 title={model.name}
               >
-                {model.slug}
-                <span className="ml-2 text-muted-foreground">{model.configured ? "Configured" : "Not configured"}</span>
+                <span className="min-w-0 flex-1 truncate">{model.slug}</span>
+                <StatusBadge
+                  tone={model.configured ? "success" : "neutral"}
+                  label={model.configured ? "Configured" : "Not configured"}
+                />
                 {canAddModel && (
                   <Link
-                    className="ml-2 text-primary underline"
+                    className={buttonVariants({ variant: "ghost", size: "xs" })}
                     href={subscriptionModelHref(account.subscription_id!, model.slug)}
                     aria-label={`Add model ${model.slug}`}
                   >
-                    Add model
+                    <Plus />
+                    Add
                   </Link>
                 )}
               </li>
@@ -283,56 +319,81 @@ function problemDescription(problem: SubscriptionOverview["problems"][number]) {
 
 function AccountDetails({ account }: { account: SubscriptionAccount }) {
   const quota = account.quota?.limits.find((group) => group.id === "codex");
+  const details = [
+    ["Email", account.email || "—"],
+    ["Workspace", workspace(account)],
+    ["Credentials", account.credentials.join(", ") || "None assigned"],
+    ["Assigned models", account.models.join(", ") || "No models assigned"],
+    ["Session expires", date(account.token_expires_at)],
+    ["Last renewed", date(account.last_refresh_at)],
+    ["Automatic sign-in", account.auto_login ? "Enabled" : "Disabled"],
+  ];
   return (
-    <div className="grid gap-5 lg:grid-cols-3">
-      <section className="min-w-0 space-y-2">
-        <h3 className="font-semibold">Account</h3>
-        <dl className="space-y-2 break-words text-sm">
-          <div>
-            <dt className="text-muted-foreground">Email</dt>
-            <dd>{account.email || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Workspace</dt>
-            <dd>{workspace(account)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Credentials</dt>
-            <dd>{account.credentials.join(", ") || "None assigned"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Session expires</dt>
-            <dd>{date(account.token_expires_at)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Last renewed</dt>
-            <dd>{date(account.last_refresh_at)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Automatic sign-in</dt>
-            <dd>{account.auto_login ? "Enabled" : "Disabled"}</dd>
-          </div>
+    <div className="grid gap-6 md:grid-cols-2">
+      <section className="min-w-0 space-y-3">
+        <h3 className="font-medium">Account</h3>
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2">
+          {details.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="break-words">{value}</dd>
+            </div>
+          ))}
         </dl>
       </section>
-      <section className="space-y-3">
-        <h3 className="font-semibold">Quota</h3>
+      <section className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium">Quota</h3>
+          <Link
+            className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            aria-label={`Observed usage for ${subscriptionName(account)}`}
+            href={subscriptionLogsLink(uiHref("chatgpt-subscriptions/usage/"), {
+              subscription_id: account.subscription_id,
+            })}
+          >
+            Observed usage
+          </Link>
+        </div>
         {quota?.primary && <WindowQuota window={quota.primary} />}
         {quota?.secondary && <WindowQuota window={quota.secondary} />}
         {!quota?.primary && !quota?.secondary && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground">
             {account.quota_error ? "Quota is temporarily unavailable." : "No quota information."}
           </p>
         )}
       </section>
-      <section className="min-w-0 space-y-2">
-        <h3 className="font-semibold">Usage</h3>
-        <p className="text-sm">Use Observed usage below for recorded subscription activity.</p>
-        <p className="break-words text-sm text-muted-foreground">
-          {account.models.join(" · ") || "No models assigned"}
-        </p>
-      </section>
     </div>
   );
+}
+
+function accountStatus(account: SubscriptionAccount) {
+  const quota = account.quota?.limits.find((group) => group.id === "codex");
+  let state = STATES[account.state] || "Status unavailable";
+  const exhausted = quota?.allowed === false && account.token_valid;
+  let tone: StatusTone = account.token_valid ? "success" : "warning";
+  if (account.error) tone = "error";
+  if (exhausted || account.pending_account) tone = "warning";
+  if (account.retired || account.state === "logged_out") tone = "neutral";
+  if (exhausted) state = "Quota exhausted";
+  if (account.pending_account) state = "Account confirmation required";
+  if (account.retired) state = "Retired";
+  return { state, tone };
+}
+
+function accountItem(account: SubscriptionAccount) {
+  const quota = account.quota?.limits.find((group) => group.id === "codex");
+  const windows = [quota?.primary?.remaining_percent, quota?.secondary?.remaining_percent];
+  const remaining = windows.filter((value) => value != null);
+  const { state, tone } = accountStatus(account);
+  return {
+    id: account.subscription_id,
+    name: subscriptionName(account),
+    status: account.retired ? undefined : state,
+    tone,
+    value: !account.retired && remaining.length ? `${Math.round(Math.min(...remaining))}% left` : undefined,
+    retired: account.retired,
+    account,
+  };
 }
 
 function AccountCard({
@@ -350,120 +411,40 @@ function AccountCard({
   assign?: (account: SubscriptionAccount) => void;
   settings: React.ReactNode;
 }) {
-  const quota = account.quota?.limits.find((group) => group.id === "codex");
   const request: RequestAction = (steps, title, description) => {
     const operation = { account, steps, title, description };
     act(operation);
   };
-  let state = STATES[account.state] || "Status unavailable";
-  if (quota?.allowed === false && account.token_valid) state = "Quota exhausted";
-  if (account.pending_account) state = "Account confirmation required";
-  if (account.retired) state = "Retired";
+  const { state, tone } = accountStatus(account);
 
   return (
     <Card role="region" aria-label={`Subscription ${subscriptionName(account)}`}>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <CardTitle className="break-words">{subscriptionName(account)}</CardTitle>
-          <p className="mt-1 text-sm text-muted-foreground">{state}</p>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 break-words">{subscriptionName(account)}</h2>
+            <StatusBadge tone={tone} label={state} />
+          </CardTitle>
         </div>
         {!account.retired && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => rename(account)}>
-              Rename
-            </Button>
-            {(account.state === "ok" || account.state === "token_expired") && (
-              <Button variant="outline" disabled={busy} onClick={() => request(["refresh"])}>
-                Refresh session
-              </Button>
-            )}
-            {account.state === "login_pending" ? (
-              <>
-                <Button variant="outline" disabled={busy} onClick={() => request(["login/cancel", "login"])}>
-                  Request new code
-                </Button>
-                <Button variant="outline" disabled={busy} onClick={() => request(["login/cancel"])}>
-                  Cancel sign-in
-                </Button>
-              </>
-            ) : (
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  request(
-                    ["login"],
-                    account.token_valid ? "Sign in again?" : undefined,
-                    "The current account remains active while you complete the new sign-in.",
-                  )
-                }
-              >
-                {account.token_valid ? "Sign in again" : "Start sign-in"}
-              </Button>
-            )}
-            {account.state !== "logged_out" && (
-              <Button
-                variant="destructive"
-                disabled={busy}
-                onClick={() =>
-                  request(
-                    ["logout"],
-                    `Disconnect ${subscriptionName(account)}?`,
-                    "New requests cannot use this subscription until you sign in again. Requests already sent may finish. This also clears the remembered account.",
-                  )
-                }
-              >
-                Disconnect
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() =>
-                request(
-                  ["retire"],
-                  `Retire ${subscriptionName(account)}?`,
-                  "This removes its saved connection and prevents future sign-in or model use. Requests already sent may finish. Its history remains available.",
-                )
-              }
-            >
-              Retire subscription
-            </Button>
-          </div>
+          <AccountActions account={account} busy={busy} request={request} rename={() => rename(account)} />
         )}
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-6">
         {!account.retired && (
           <>
-            {account.token_valid && assign && (
-              <section className="space-y-2 rounded-md border p-3" aria-label="Optional model assignment">
-                <p className="text-sm">
-                  Optionally add this subscription to existing models. Review every change before saving.
-                </p>
-                <Button variant="outline" disabled={busy} onClick={() => assign(account)}>
-                  Assign to models
-                </Button>
-              </section>
-            )}
             <DeviceSignIn account={account} busy={busy} />
             <PendingAccount account={account} busy={busy} request={request} />
           </>
         )}
         {account.error && (
-          <p role="alert" className="text-sm text-destructive">
+          <ErrorMessage>
             {ERRORS[account.error.code] || "An account operation failed. Retry or sign in again."}
-          </p>
+          </ErrorMessage>
         )}
         <AccountDetails account={account} />
         {settings}
-        <Link
-          className="text-sm text-primary underline"
-          href={subscriptionLogsLink(uiHref("chatgpt-subscriptions/usage/"), {
-            subscription_id: account.subscription_id,
-          })}
-        >
-          Observed usage for {subscriptionName(account)}
-        </Link>
-        {!account.retired && <SubscriptionModels account={account} />}
+        {!account.retired && <SubscriptionModels account={account} busy={busy} assign={assign} />}
       </CardContent>
     </Card>
   );
@@ -504,14 +485,14 @@ function SubscriptionNameDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-4"
+          className="space-y-6"
           onSubmit={(event) => {
             event.preventDefault();
             if (nameDialog && !busy && displayName.trim()) save();
           }}
         >
-          <label className="block space-y-2" htmlFor="subscription-display-name">
-            <span>Subscription name</span>
+          <Field>
+            <FieldLabel htmlFor="subscription-display-name">Subscription name</FieldLabel>
             <Input
               id="subscription-display-name"
               required
@@ -521,8 +502,8 @@ function SubscriptionNameDialog({
               onChange={(event) => setDisplayName(event.target.value)}
               disabled={busy}
             />
-          </label>
-          {failed && <p role="alert">The subscription could not be saved. Check the name and try again.</p>}
+          </Field>
+          {failed && <ErrorMessage>The subscription could not be saved. Check the name and try again.</ErrorMessage>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => close()}>
               Cancel
@@ -537,25 +518,9 @@ function SubscriptionNameDialog({
   );
 }
 
-function SubscriptionCards({
-  accounts,
-  renderCard,
-}: {
-  accounts: SubscriptionAccount[];
-  renderCard: (account: SubscriptionAccount) => React.ReactNode;
-}) {
-  const active = accounts.filter((account) => !account.retired);
-  const retired = accounts.filter((account) => account.retired);
+function NoActiveSubscriptions() {
   return (
-    <>
-      {active.length ? active.map(renderCard) : <p>No active subscriptions. Choose Add subscription to get started.</p>}
-      {retired.length > 0 && (
-        <details className="space-y-4">
-          <summary className="cursor-pointer font-medium">Retired subscriptions ({retired.length})</summary>
-          {retired.map(renderCard)}
-        </details>
-      )}
-    </>
+    <p className="text-sm text-muted-foreground">No active subscriptions. Choose Add subscription to get started.</p>
   );
 }
 
@@ -580,19 +545,90 @@ function AffectedModels({ confirmation }: { confirmation: ActionRequest | null }
   );
 }
 
+function ConfigurationProblems({ problems }: Pick<SubscriptionOverview, "problems">) {
+  if (!problems.length) return null;
+  return (
+    <Alert variant="warning">
+      <AlertTitle>Model configuration needs attention</AlertTitle>
+      <AlertDescription>
+        <ul className="list-inside list-disc break-words">
+          {problems.map((problem, index) => (
+            <li key={`${problem.deployment}-${index}`}>
+              {problem.deployment}: {problemDescription(problem)}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ConfirmDialog({
+  confirmation,
+  pending,
+  failed,
+  close,
+  confirm,
+}: {
+  confirmation: ActionRequest | null;
+  pending: boolean;
+  failed: boolean;
+  close: () => void;
+  confirm: (request: ActionRequest) => void;
+}) {
+  return (
+    <Dialog
+      open={!!confirmation}
+      onOpenChange={(open) => {
+        if (!open && !pending) close();
+      }}
+    >
+      <DialogContent showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>{confirmation?.title}</DialogTitle>
+          <DialogDescription>{confirmation?.description}</DialogDescription>
+        </DialogHeader>
+        <AffectedModels confirmation={confirmation} />
+        {failed && (
+          <ErrorMessage>The action could not be completed. Close this dialog and refresh the status.</ErrorMessage>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            variant={
+              confirmation?.steps.some((step) => step === "logout" || step === "retire") ? "destructive" : "default"
+            }
+            disabled={pending}
+            onClick={() => {
+              if (confirmation) confirm(confirmation);
+            }}
+          >
+            {pending ? "Working…" : "Confirm"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Subscriptions({ accessToken, userId }: { accessToken: string; userId: string | null }) {
   const session = { accessToken, userId };
   const status = useFairUseStatus(session);
   const policies = new Map(status.data?.accounts.map((account) => [account.account, account]));
   function settingsFor(account: SubscriptionAccount) {
     const policy = policies.get(account.account);
-    if (status.isError || (!policy && !status.isPending)) return <p>Subscription settings are unavailable.</p>;
+    if (status.isError || (!policy && !status.isPending))
+      return <p className="border-t pt-6 text-muted-foreground">Subscription settings are unavailable.</p>;
     return policy ? (
       <PolicyCard account={policy} session={session} retired={!!account.retired} />
     ) : (
-      <p>Loading subscription settings…</p>
+      <p className="border-t pt-6 text-muted-foreground">Loading subscription settings…</p>
     );
   }
+  const [route, setRoute] = useSubscriptionLogRouting();
+  const selectAccount = (id: string | null) => void setRoute({ subscription_id: id }, { history: "push" });
   const queryClient = useQueryClient();
   const key = ["chatgpt-subscriptions", userId];
   const [confirmation, setConfirmation] = useState<ActionRequest | null>(null);
@@ -609,8 +645,9 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
         ? renameSubscription(accessToken, account.account, displayName)
         : createSubscription(accessToken, displayName),
     onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: () => {
+    onSuccess: (saved, { account }) => {
       setNameDialog(null);
+      if (!account) selectAccount(saved.subscription_id);
       void status.refetch();
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
@@ -626,7 +663,10 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
       for (const step of steps) await updateSubscription(accessToken, account.account, step);
     },
     onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: () => setConfirmation(null),
+    onSuccess: (_, { steps }) => {
+      setConfirmation(null);
+      if (steps.includes("retire")) selectAccount(null);
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   };
   const mutation = useMutation(mutationOptions);
@@ -641,6 +681,8 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
     },
   };
   const query = useQuery(options);
+  const items = (query.data?.accounts ?? []).map(accountItem);
+  const selected = selectSubscription(items, route.subscription_id);
   const authError = [status.error, query.error, mutation.error, nameMutation.error].find(
     (error) => error instanceof ApiError && [401, 403].includes(error.status),
   );
@@ -681,20 +723,14 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
     );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">ChatGPT subscriptions</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage the subscription accounts used by this gateway.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link className="self-center text-sm text-primary underline" href={uiHref("chatgpt-subscriptions/usage/")}>
-            Observed usage
-          </Link>
-          <Link className="self-center text-sm text-primary underline" href={uiHref("chatgpt-subscriptions/fair-use/")}>
-            Fair use
-          </Link>
+    <SubscriptionPage
+      view="accounts"
+      subscriptionId={selected?.id}
+      description="Manage the subscription accounts used by this gateway"
+      controls={
+        <>
           <Button disabled={unavailable || busy} onClick={() => openNameDialog()}>
+            <Plus />
             Add subscription
           </Button>
           <Button
@@ -702,32 +738,30 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
             disabled={query.isFetching || mutation.isPending || nameMutation.isPending}
             onClick={refreshStatus}
           >
+            <RefreshCw />
             Refresh status
           </Button>
-        </div>
-      </header>
-      {query.isPending && <p role="status">Loading subscriptions…</p>}
-      {query.isError && <p role="alert">Subscriptions could not be refreshed. Retry with Refresh status.</p>}
-      {mutation.isError && <p role="alert">The action could not be completed. Refresh the status before retrying.</p>}
+        </>
+      }
+    >
+      {query.isPending && <LoadingCard label="Loading subscriptions…" />}
+      {query.isError && <ErrorMessage>Subscriptions could not be refreshed. Retry with Refresh status.</ErrorMessage>}
+      {mutation.isError && (
+        <ErrorMessage>The action could not be completed. Refresh the status before retrying.</ErrorMessage>
+      )}
       {query.data && (
         <>
           <p className="text-sm text-muted-foreground">
             {query.data.accounts.filter((account) => !account.retired && account.token_valid).length} of{" "}
             {query.data.accounts.filter((account) => !account.retired).length} subscriptions signed in
           </p>
-          {query.data.problems.length > 0 && (
-            <section role="alert" className="space-y-2 rounded-lg border border-amber-500 p-4">
-              <h2 className="font-semibold">Model configuration needs attention</h2>
-              <ul className="list-inside list-disc break-words text-sm">
-                {query.data.problems.map((problem, index) => (
-                  <li key={`${problem.deployment}-${index}`}>
-                    {problem.deployment}: {problemDescription(problem)}
-                  </li>
-                ))}
-              </ul>
-            </section>
+          <ConfigurationProblems problems={query.data.problems} />
+          {items.length > 0 && (
+            <SubscriptionBrowser items={items} selectedId={selected?.id ?? null} onSelect={selectAccount}>
+              {selected ? renderCard(selected.account) : <NoActiveSubscriptions />}
+            </SubscriptionBrowser>
           )}
-          <SubscriptionCards accounts={query.data.accounts} renderCard={renderCard} />
+          {items.length === 0 && <NoActiveSubscriptions />}
         </>
       )}
       {bulkAccount && (
@@ -751,37 +785,14 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
           if (nameDialog) nameMutation.mutate({ ...nameDialog, displayName: displayName.trim() });
         }}
       />
-      <Dialog
-        open={!!confirmation}
-        onOpenChange={(open) => {
-          if (!open && !mutation.isPending) setConfirmation(null);
-        }}
-      >
-        <DialogContent showCloseButton={!mutation.isPending}>
-          <DialogHeader>
-            <DialogTitle>{confirmation?.title}</DialogTitle>
-            <DialogDescription>{confirmation?.description}</DialogDescription>
-          </DialogHeader>
-          <AffectedModels confirmation={confirmation} />
-          {mutation.isError && (
-            <p role="alert">The action could not be completed. Close this dialog and refresh the status.</p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" disabled={mutation.isPending} onClick={() => setConfirmation(null)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={mutation.isPending}
-              onClick={() => {
-                if (confirmation) mutation.mutate(confirmation);
-              }}
-            >
-              {mutation.isPending ? "Working…" : "Confirm"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      <ConfirmDialog
+        confirmation={confirmation}
+        pending={mutation.isPending}
+        failed={mutation.isError}
+        close={() => setConfirmation(null)}
+        confirm={(request) => mutation.mutate(request)}
+      />
+    </SubscriptionPage>
   );
 }
 

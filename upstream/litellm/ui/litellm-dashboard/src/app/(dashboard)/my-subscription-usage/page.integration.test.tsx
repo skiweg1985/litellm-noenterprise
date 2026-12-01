@@ -57,7 +57,7 @@ it("shows an internal user their allowance, local limiting reset and paused subs
   expect(short.getByRole("meter")).toHaveAttribute("aria-valuetext", "48% of 40%");
   expect(short.getByText("Limited until " + reset.toLocaleString(undefined, resetFormat))).toBeVisible();
   expect(within(screen.getByRole("region", { name: "Weekly window" })).getByRole("meter")).toHaveAttribute(
-    "value",
+    "aria-valuenow",
     "8",
   );
   expect(screen.getByText("Fair use paused – quota data unavailable")).toBeVisible();

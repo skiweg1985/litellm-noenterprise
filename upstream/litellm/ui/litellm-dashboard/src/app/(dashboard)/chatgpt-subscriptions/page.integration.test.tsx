@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within, cleanup, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Page from "./page";
 import { ApiError } from "@/lib/http/client";
@@ -65,16 +66,23 @@ function account(overrides: Partial<SubscriptionAccount> = {}): SubscriptionAcco
 }
 
 const clients: QueryClient[] = [];
-function mount() {
+function mount(searchParams = "") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
-      <Page />
+      <NuqsTestingAdapter searchParams={searchParams} hasMemory>
+        <Page />
+      </NuqsTestingAdapter>
     </QueryClientProvider>,
   );
+}
+
+async function chooseAction(user: ReturnType<typeof userEvent.setup>, action: string) {
+  await user.click(await screen.findByRole("button", { name: "More actions for primary" }));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 const policyPut = vi.fn();
@@ -210,10 +218,51 @@ describe("ChatGPT subscription management", () => {
     );
   });
 
+  it("shows one subscription at a time and keeps retired ones out of the paging", async () => {
+    const user = userEvent.setup();
+    const second = { account: "second", subscription_id: "subscription-second", display_name: "Second" };
+    const retired = { account: "old", subscription_id: "subscription-old", display_name: "Old", retired: true };
+    getSubscriptions.mockResolvedValue({ accounts: [account(retired), account(), account(second)], problems: [] });
+    mount();
+    expect(await screen.findByRole("region", { name: "Subscription primary" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Subscription Second" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 of 2")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Next subscription" }));
+    expect(await screen.findByRole("region", { name: "Subscription Second" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Subscription primary" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next subscription" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Fair use" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("subscription_id=subscription-second"),
+    );
+  });
+
+  it("opens the subscription named in the URL", async () => {
+    const second = { account: "second", subscription_id: "subscription-second", display_name: "Second" };
+    getSubscriptions.mockResolvedValue({ accounts: [account(), account(second)], problems: [] });
+    mount("?subscription_id=subscription-second");
+    expect(await screen.findByRole("region", { name: "Subscription Second" })).toBeVisible();
+  });
+
+  it("shows no threshold when the plan reports no quota window", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({
+        accounts: [
+          { account: "primary", display_name: "primary", enabled: true, access: {}, unknown_ids: {}, windows: [] },
+        ],
+      }),
+    );
+    mount();
+    const settings = await screen.findByRole("region", { name: "Subscription settings" });
+    expect(settings).toHaveTextContent("Fair useOn");
+    expect(settings).not.toHaveTextContent("limits from");
+  });
+
   it("creates a named subscription and keeps its sign-in an explicit action", async () => {
     const user = userEvent.setup();
     const createdFields = {
       account: "sub_generated",
+      subscription_id: "subscription-development",
       display_name: "Development",
       state: "login_required",
       token_valid: false,
@@ -241,7 +290,7 @@ describe("ChatGPT subscription management", () => {
       problems: [],
     });
     mount();
-    await user.click(await screen.findByRole("button", { name: "Disconnect", exact: true }));
+    await chooseAction(user, "Disconnect");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("region", { name: "Affected models" })).toHaveTextContent("example-model");
     expect(updateSubscription).not.toHaveBeenCalled();
@@ -257,7 +306,7 @@ describe("ChatGPT subscription management", () => {
       return renamed;
     });
     mount();
-    await user.click(await screen.findByRole("button", { name: "Rename", exact: true }));
+    await chooseAction(user, "Rename");
     fireEvent.change(screen.getByRole("textbox", { name: "Subscription name" }), { target: { value: "Production" } });
     await user.click(screen.getByRole("button", { name: "Save name", exact: true }));
     expect(await screen.findByRole("region", { name: "Subscription Production" })).toHaveTextContent("example-model");
@@ -272,12 +321,14 @@ describe("ChatGPT subscription management", () => {
       return retired;
     });
     mount();
-    await user.click(await screen.findByRole("button", { name: "Retire subscription", exact: true }));
+    await chooseAction(user, "Retire subscription");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("region", { name: "Affected models" })).toHaveTextContent("example-model");
     expect(updateSubscription).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Confirm", exact: true }));
     await user.click(await screen.findByText("Retired subscriptions (1)"));
+    expect(screen.queryByRole("region", { name: "Subscription primary" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "primary" }));
     const retired = screen.getByRole("region", { name: "Subscription primary" });
     expect(retired).toHaveTextContent("Retired");
     expect(within(retired).queryByRole("button")).not.toBeInTheDocument();
@@ -343,7 +394,7 @@ describe("ChatGPT subscription management", () => {
     const user = userEvent.setup();
     updateSubscription.mockRejectedValue(new ApiError("unavailable", 503, {}));
     mount();
-    await user.click(await screen.findByRole("button", { name: "Disconnect", exact: true }));
+    await chooseAction(user, "Disconnect");
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm", exact: true }));
     expect(
       await screen.findByText("The action could not be completed. Close this dialog and refresh the status."),
@@ -360,7 +411,7 @@ describe("ChatGPT subscription management", () => {
     await user.click(screen.getByRole("button", { name: "Refresh status" }));
     expect(await screen.findByRole("link", { name: "Sign in again" })).toBeVisible();
     expect(screen.queryByText("current@example.test")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Disconnect" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions for primary" })).not.toBeInTheDocument();
   });
 
   it("cancels a pending sign-in before requesting another code", async () => {

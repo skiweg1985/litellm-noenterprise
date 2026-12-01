@@ -1,17 +1,22 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { ErrorMessage, LoadingCard } from "../SubscriptionPage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableRow, TableCell } from "@/components/ui/table";
 import { getFactors, saveFactors, type Factors } from "@/lib/http/subscriptionFairUse";
 import { fairUseKey, polling, useDirectoryNames, useSaveSetting, type Session } from "./queries";
-import { FairUseTable } from "./FairUseTable";
+import { FairUseTable, NameCell, NumberCell } from "./FairUseTable";
 import { MemberPicker, groupLabel } from "./MemberPicker";
 
 type Edit = { group: keyof Factors; id: string; value: string; adding: boolean };
 
 export function FactorsEditor({ session, unknown }: { session: Session; unknown: Record<keyof Factors, Set<string>> }) {
+  const factorId = useId();
   const query = useQuery({
     queryKey: [...fairUseKey(session), "factors"],
     queryFn: ({ signal }) => getFactors(session.accessToken, signal),
@@ -45,54 +50,67 @@ export function FactorsEditor({ session, unknown }: { session: Session; unknown:
   const duplicate = !!(edit?.adding && Object.hasOwn(query.data?.[edit.group] ?? {}, edit.id));
   return (
     <section className="min-w-0 space-y-4" aria-labelledby="factors-heading">
-      <h2 id="factors-heading" className="text-xl font-semibold">
+      <h2 id="factors-heading" className="text-lg font-semibold">
         Factors
       </h2>
-      {query.isPending && <p role="status">Loading factors…</p>}
+      {query.isPending && <LoadingCard label="Loading factors…" />}
       {query.isError ? (
-        <p role="alert">Could not load factors.</p>
+        <ErrorMessage>Could not load factors.</ErrorMessage>
       ) : (
         query.data && (
           <>
-            {(["teams", "users"] as const).map((group) => {
-              const label = groupLabel[group];
-              const rows = Object.entries(query.data[group] ?? {});
-              return (
-                <div key={group} className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-medium">{label}s</h3>
-                    <Button variant="outline" size="sm" onClick={() => start(group)}>
-                      Add {label.toLowerCase()} factor
-                    </Button>
-                  </div>
-                  {rows.length ? (
-                    <FairUseTable name={label + " factors"} columns={[label, "Factor", "Actions"]}>
-                      {rows.map(([id, factor]) => {
-                        const name = memberName(group, id);
-                        return (
-                          <TableRow key={id}>
-                            <TableCell>{name}</TableCell>
-                            <TableCell>{factor === 0 ? "0 · Exempt" : factor}</TableCell>
-                            <TableCell>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                aria-label={"Edit factor for " + name}
-                                onClick={() => start(group, id, factor)}
-                              >
-                                Edit
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </FairUseTable>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">No {label.toLowerCase()} factors.</p>
-                  )}
-                </div>
-              );
-            })}
+            <div className="grid gap-6 xl:grid-cols-2">
+              {(["teams", "users"] as const).map((group) => {
+                const label = groupLabel[group];
+                const rows = Object.entries(query.data[group] ?? {});
+                return (
+                  <Card key={group} className="min-w-0">
+                    <CardHeader>
+                      <CardTitle>
+                        <h3>{label}s</h3>
+                      </CardTitle>
+                      <CardAction>
+                        <Button variant="outline" size="sm" onClick={() => start(group)}>
+                          <Plus />
+                          Add {label.toLowerCase()} factor
+                        </Button>
+                      </CardAction>
+                    </CardHeader>
+                    <CardContent>
+                      {rows.length ? (
+                        <FairUseTable
+                          name={label + " factors"}
+                          columns={[label, { label: "Factor", align: "right" }, { label: "Actions", hidden: true }]}
+                        >
+                          {rows.map(([id, factor]) => {
+                            const name = memberName(group, id);
+                            return (
+                              <TableRow key={id}>
+                                <NameCell id={id}>{name}</NameCell>
+                                <NumberCell>{factor === 0 ? "0 · Exempt" : factor}</NumberCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    title="Edit"
+                                    aria-label={"Edit factor for " + name}
+                                    onClick={() => start(group, id, factor)}
+                                  >
+                                    <Pencil />
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </FairUseTable>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No {label.toLowerCase()} factors.</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
             {edit && (
               <Dialog
                 open
@@ -100,9 +118,12 @@ export function FactorsEditor({ session, unknown }: { session: Session; unknown:
                   if (!open && !save.isPending) setEdit(null);
                 }}
               >
-                <DialogContent>
+                <DialogContent
+                  showCloseButton={!save.isPending}
+                  className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+                >
                   <DialogHeader>
-                    <DialogTitle>
+                    <DialogTitle className="pr-8 leading-snug break-all">
                       {edit.adding
                         ? "Add " + groupLabel[edit.group].toLowerCase() + " factor"
                         : "Edit factor for " + memberName(edit.group, edit.id)}
@@ -114,7 +135,7 @@ export function FactorsEditor({ session, unknown }: { session: Session; unknown:
                       apply(false);
                     }}
                   >
-                    <fieldset className="space-y-3" disabled={save.isPending}>
+                    <fieldset className="space-y-6" disabled={save.isPending}>
                       {edit.adding && (
                         <MemberPicker
                           group={edit.group}
@@ -122,9 +143,10 @@ export function FactorsEditor({ session, unknown }: { session: Session; unknown:
                           onSelect={(id) => setEdit({ ...edit, id: id ?? "" })}
                         />
                       )}
-                      <label className="block">
-                        Factor
+                      <Field>
+                        <FieldLabel htmlFor={factorId}>Factor</FieldLabel>
                         <Input
+                          id={factorId}
                           type="number"
                           min="0"
                           max="10"
@@ -133,20 +155,28 @@ export function FactorsEditor({ session, unknown }: { session: Session; unknown:
                           value={edit.value}
                           onChange={(event) => setEdit({ ...edit, value: event.target.value })}
                         />
-                      </label>
-                      {edit.value !== "" && Number(edit.value) === 0 && <p>Exempt</p>}
-                      {duplicate && <p role="alert">This factor already exists.</p>}
-                      {save.isError && <p role="alert">Could not save this factor. Try again.</p>}
-                      <div className="flex flex-wrap gap-2">
-                        <Button type="submit" disabled={!edit.id || duplicate}>
-                          Save factor
-                        </Button>
+                        {edit.value !== "" && Number(edit.value) === 0 && <FieldDescription>Exempt</FieldDescription>}
+                      </Field>
+                      {duplicate && <ErrorMessage>This factor already exists.</ErrorMessage>}
+                      {save.isError && <ErrorMessage>Could not save this factor. Try again.</ErrorMessage>}
+                      <DialogFooter>
                         {!edit.adding && (
-                          <Button type="button" variant="outline" onClick={() => apply(true)}>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            className="sm:mr-auto"
+                            onClick={() => apply(true)}
+                          >
                             Remove factor
                           </Button>
                         )}
-                      </div>
+                        <Button type="button" variant="outline" onClick={() => setEdit(null)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={!edit.id || duplicate}>
+                          {save.isPending ? "Saving…" : "Save factor"}
+                        </Button>
+                      </DialogFooter>
                     </fieldset>
                   </form>
                 </DialogContent>

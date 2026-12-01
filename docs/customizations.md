@@ -258,6 +258,12 @@ Hooks in upstream files:
     from formatting in `.prettierignore`. The browser scenario lives in
     `tests/e2e/ui/personal/subscription-fair-use.spec.ts` under the upstream root.
 
+  Page layout, loading and error states are shared through
+  `components/subscriptions/SubscriptionPage.tsx`; account actions live in
+  `components/subscriptions/AccountActions.tsx`, and the subscription list,
+  paging and retired group in `components/subscriptions/SubscriptionBrowser.tsx`. These pages use upstream's
+  page, table, meter, badge and dialog components unchanged.
+
 ## OpenRouter image generation
 
 Introduced in #26.

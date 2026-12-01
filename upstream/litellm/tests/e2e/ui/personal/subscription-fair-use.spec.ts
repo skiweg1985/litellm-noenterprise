@@ -69,7 +69,9 @@ test("an administrator grants a user access and a factor, and the user opens the
       display_name: name,
     });
     account = created.account;
-    await page.goto("/ui/chatgpt-subscriptions/");
+    await page.goto(
+      "/ui/chatgpt-subscriptions/?subscription_id=" + created.subscription_id,
+    );
     const card = page.getByRole("region", {
       name: "Subscription " + name,
       exact: true,

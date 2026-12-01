@@ -1,9 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatusBadge } from "@/components/shared/table_cells/status_badge";
+import { RefreshCw } from "lucide-react";
+import { ErrorMessage, LoadingCard } from "./SubscriptionPage";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ApiError } from "@/lib/http/client";
 import {
   getBulkAssignments,
@@ -19,13 +31,22 @@ const modeNames = {
   priority: "Preferred subscription with reserves",
   distribution: "Distribute requests",
 };
+const actionNames = {
+  "": "Choose a change",
+  append: "Choose a change",
+  replace: "Replace the fixed subscription",
+  priority: "Keep current first and add as reserve",
+  distribution: "Distribute across current and new",
+};
 type ChoiceState = { selected: boolean; action: BulkChoice["action"] | "" };
 
 function Membership({ assignment }: { assignment: AssignmentPreview }) {
   return (
     <>
-      <span className="block text-sm text-muted-foreground">{modeNames[assignment.mode]}</span>
-      <span className="break-words">{assignment.names.join(assignment.mode === "priority" ? " → " : ", ")}</span>
+      <span className="block font-medium">{modeNames[assignment.mode]}</span>
+      <span className="break-words text-muted-foreground">
+        {assignment.names.join(assignment.mode === "priority" ? " → " : ", ")}
+      </span>
     </>
   );
 }
@@ -95,9 +116,12 @@ export function SubscriptionBulkAssignment({
         if (!open && !save.isPending) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl" showCloseButton={!save.isPending}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl"
+        showCloseButton={!save.isPending}
+      >
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="pr-8 leading-snug break-words">
             Assign {!query.isError && !authError ? query.data?.display_name ?? "subscription" : "subscription"} to
             models
           </DialogTitle>
@@ -106,15 +130,18 @@ export function SubscriptionBulkAssignment({
             connected if a change fails.
           </DialogDescription>
         </DialogHeader>
-        {query.isPending && <p role="status">Loading compatible models…</p>}
+        {query.isPending && <LoadingCard label="Loading compatible models…" />}
         {query.isError && (
-          <p role="alert">The model review or subscription catalog is unavailable. Refresh the review to retry.</p>
+          <ErrorMessage>
+            The model review or subscription catalog is unavailable. Refresh the review to retry.
+          </ErrorMessage>
         )}
-        {save.isError && <p role="alert">Changes could not be confirmed. Refresh the review before retrying.</p>}
-        <Button variant="outline" disabled={pending} onClick={refreshReview}>
-          Refresh review
-        </Button>
-        {emptyReview && <p>No ChatGPT models are available for this review.</p>}
+        {save.isError && (
+          <ErrorMessage>Changes could not be confirmed. Refresh the review before retrying.</ErrorMessage>
+        )}
+        {emptyReview && (
+          <p className="py-6 text-center text-muted-foreground">No ChatGPT models are available for this review.</p>
+        )}
         <div className="space-y-3">
           {rows.map((row) => (
             <AssignmentRow
@@ -128,7 +155,11 @@ export function SubscriptionBulkAssignment({
             />
           ))}
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
+        <DialogFooter>
+          <Button variant="ghost" className="sm:mr-auto" disabled={pending} onClick={refreshReview}>
+            <RefreshCw />
+            Refresh review
+          </Button>
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>
             Done
           </Button>
@@ -146,7 +177,7 @@ export function SubscriptionBulkAssignment({
           >
             Save selected models
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -178,6 +209,7 @@ function AssignmentRow({
   plan?: BulkPreview;
   onChange: (choice: ChoiceState) => void;
 }) {
+  const labelId = useId();
   const saved = result?.status === "saved";
   const proposed = proposedAssignment(row, choice.action, plan);
   return (
@@ -185,56 +217,68 @@ function AssignmentRow({
       key={row.model_id}
       role="region"
       aria-label={`Model ${row.model_name}`}
-      className="space-y-3 rounded-lg border p-3"
+      className="space-y-4 rounded-lg border p-4"
     >
-      <label className="flex items-start gap-3 font-medium">
-        <input
-          type="checkbox"
-          className="mt-1"
-          aria-label={`Select ${row.model_name}`}
-          checked={choice.selected}
-          disabled={!row.eligible || pending || saved}
-          onChange={(event) => onChange({ ...choice, selected: event.target.checked })}
-        />
-        <span className="min-w-0 break-words">
-          {row.model_name}
-          <span className="block text-sm font-normal text-muted-foreground">Upstream model: {row.upstream_model}</span>
-        </span>
-      </label>
+      <div>
+        <label className="flex w-fit items-start gap-3 font-medium">
+          <Checkbox
+            aria-labelledby={labelId}
+            className="mt-0.5"
+            checked={choice.selected}
+            disabled={!row.eligible || pending || saved}
+            onCheckedChange={(selected) => onChange({ ...choice, selected })}
+          />
+          <span id={labelId} className="sr-only">{`Select ${row.model_name}`}</span>
+          <span aria-hidden className="min-w-0 break-words">
+            {row.model_name}
+          </span>
+        </label>
+        <p className="mt-0.5 pl-7 break-words text-muted-foreground">Upstream model: {row.upstream_model}</p>
+      </div>
       {row.reason && <p className="text-sm text-muted-foreground">{row.reason}</p>}
-      {row.current && (
-        <div>
-          <h3 className="text-sm font-medium">Current</h3>
-          <Membership assignment={row.current} />
-        </div>
-      )}
       {row.eligible && row.current?.mode === "fixed" && (
-        <label className="block space-y-1 text-sm">
-          <span>Change for {row.model_name}</span>
-          <select
-            className="w-full rounded-md border bg-background p-2"
-            aria-label={`Change for ${row.model_name}`}
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Change for {row.model_name}</p>
+          <Select
             value={choice.action}
             disabled={!choice.selected || pending || saved}
-            onChange={(event) => onChange({ ...choice, action: event.target.value as ChoiceState["action"] })}
+            onValueChange={(action) => onChange({ ...choice, action: action ?? "" })}
           >
-            <option value="">Choose an explicit change</option>
-            <option value="replace">Replace the fixed subscription</option>
-            <option value="priority">Keep current first and add as reserve</option>
-            <option value="distribution">Distribute across current and new</option>
-          </select>
-        </label>
-      )}
-      {proposed && choice.selected && (
-        <div>
-          <h3 className="text-sm font-medium">After saving</h3>
-          <Membership assignment={proposed} />
+            <SelectTrigger className="w-full" aria-label={`Change for ${row.model_name}`}>
+              <SelectValue>{actionNames[choice.action]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {(["replace", "priority", "distribution"] as const).map((action) => (
+                <SelectItem key={action} value={action}>
+                  {actionNames[action]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {row.current && (
+          <div>
+            <h3 className="mb-1 text-xs text-muted-foreground">Current</h3>
+            <Membership assignment={row.current} />
+          </div>
+        )}
+        {proposed && choice.selected && (
+          <div>
+            <h3 className="mb-1 text-xs text-muted-foreground">After saving</h3>
+            <Membership assignment={proposed} />
+          </div>
+        )}
+      </div>
       {result && (
-        <p role={saved ? "status" : "alert"} className={saved ? "text-sm" : "text-sm text-destructive"}>
-          {result.message}
-        </p>
+        <div role={saved ? "status" : "alert"}>
+          {saved ? (
+            <StatusBadge tone="success" label={result.message} />
+          ) : (
+            <p className="text-destructive">{result.message}</p>
+          )}
+        </div>
       )}
     </section>
   );

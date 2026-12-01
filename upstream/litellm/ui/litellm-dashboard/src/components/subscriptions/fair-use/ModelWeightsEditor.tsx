@@ -1,6 +1,10 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Pencil } from "lucide-react";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { StatusBadge } from "@/components/shared/table_cells/status_badge";
+import { ErrorMessage, LoadingCard } from "../SubscriptionPage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -13,7 +17,7 @@ import {
 } from "@/lib/http/subscriptionFairUse";
 import { fairUseKey, polling, type Session, useSaveSetting } from "./queries";
 import { buildOverrides, formatWeight, overrideDraft, type OverrideDraft } from "./presentation";
-import { FairUseTable } from "./FairUseTable";
+import { FairUseTable, NameCell, NumberCell } from "./FairUseTable";
 
 const pricingLabels = {
   list: "List price",
@@ -41,7 +45,8 @@ function OverrideEditor({
     (overrides: ModelWeights) => saveModelWeights(session.accessToken, overrides),
     close,
   );
-  const list = useId();
+  const id = useId();
+  const list = id + "-models";
   const likeTarget = draft.like.trim();
   const targetRule = data.overrides[likeTarget];
   const inheritsPrices = targetRule && "like" in targetRule;
@@ -58,9 +63,12 @@ function OverrideEditor({
         if (!open && !save.isPending) close();
       }}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent
+        showCloseButton={!save.isPending}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
-          <DialogTitle className="break-all">Edit weight for {model}</DialogTitle>
+          <DialogTitle className="leading-snug break-all">Edit weight for {model}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(event) => {
@@ -68,7 +76,7 @@ function OverrideEditor({
             save.mutate(buildOverrides(data.overrides, model, draft));
           }}
         >
-          <fieldset disabled={save.isPending} className="space-y-4">
+          <fieldset disabled={save.isPending} className="space-y-6">
             <RadioGroup
               aria-label="Weight setting"
               value={draft.mode}
@@ -82,9 +90,10 @@ function OverrideEditor({
               ))}
             </RadioGroup>
             {draft.mode === "like" && (
-              <label className="block">
-                Model
+              <Field>
+                <FieldLabel htmlFor={id + "-like"}>Model</FieldLabel>
                 <Input
+                  id={id + "-like"}
                   required
                   value={draft.like}
                   list={list}
@@ -95,15 +104,16 @@ function OverrideEditor({
                     <option key={name} value={name} />
                   ))}
                 </datalist>
-              </label>
+              </Field>
             )}
             {invalidTarget && (
-              <p role="alert">Choose a model with its own prices, or set a factor or prices directly.</p>
+              <ErrorMessage>Choose a model with its own prices, or set a factor or prices directly.</ErrorMessage>
             )}
             {draft.mode === "factor" && (
-              <label className="block">
-                Weight factor
+              <Field>
+                <FieldLabel htmlFor={id + "-factor"}>Weight factor</FieldLabel>
                 <Input
+                  id={id + "-factor"}
                   required
                   type="number"
                   min={0}
@@ -112,15 +122,18 @@ function OverrideEditor({
                   value={draft.factor}
                   onChange={(event) => setDraft({ ...draft, factor: event.target.value })}
                 />
-              </label>
+              </Field>
             )}
             {draft.mode === "prices" && (
-              <fieldset className="grid gap-2">
-                <legend>Prices per 1M tokens</legend>
+              <fieldset className="space-y-4">
+                <legend className="font-medium">Prices per 1M tokens</legend>
                 {(["input", "output", "cache"] as const).map((key) => (
-                  <label key={key}>
-                    {{ input: "Input price", output: "Output price", cache: "Cache read price (optional)" }[key]}
+                  <Field key={key}>
+                    <FieldLabel htmlFor={id + key}>
+                      {{ input: "Input price", output: "Output price", cache: "Cache read price (optional)" }[key]}
+                    </FieldLabel>
                     <Input
+                      id={id + key}
                       type="number"
                       min={0}
                       step="any"
@@ -128,14 +141,19 @@ function OverrideEditor({
                       value={draft[key]}
                       onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                     />
-                  </label>
+                  </Field>
                 ))}
               </fieldset>
             )}
-            {save.isError && <p role="alert">Could not save this weight. Check the settings and try again.</p>}
-            <Button type="submit" disabled={Boolean(invalidTarget) || (draft.mode === "like" && !likeTarget)}>
-              Save weight
-            </Button>
+            {save.isError && <ErrorMessage>Could not save this weight. Check the settings and try again.</ErrorMessage>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={Boolean(invalidTarget) || (draft.mode === "like" && !likeTarget)}>
+                {save.isPending ? "Saving…" : "Save weight"}
+              </Button>
+            </DialogFooter>
           </fieldset>
         </form>
       </DialogContent>
@@ -153,42 +171,44 @@ export function ModelWeightsEditor({ session }: { session: Session }) {
   const data = query.data;
   return (
     <section className="min-w-0 space-y-3" aria-labelledby="weights-heading">
-      <h2 id="weights-heading" className="text-xl font-semibold">
+      <h2 id="weights-heading" className="text-lg font-semibold">
         Model weights
       </h2>
-      {query.isPending && <p role="status">Loading model weights…</p>}
+      {query.isPending && <LoadingCard label="Loading model weights…" />}
       {query.isError ? (
-        <p role="alert">Could not load model weights.</p>
+        <ErrorMessage>Could not load model weights.</ErrorMessage>
       ) : (
         data && (
           <>
-            <p className="break-words text-sm">Reference model: {data.reference_model}</p>
+            <p className="text-sm break-words text-muted-foreground">Reference model: {data.reference_model}</p>
             {data.models.length ? (
-              <FairUseTable name="Model weights" columns={["Model", "Weight", "Pricing", "Actions"]}>
+              <FairUseTable
+                name="Model weights"
+                columns={["Model", { label: "Weight", align: "right" }, "Pricing", { label: "Actions", hidden: true }]}
+              >
                 {data.models.map((row) => {
                   const rule = data.overrides[row.model];
                   const pricing = rule && "like" in rule ? "Same as " + rule.like : pricingLabels[row.source];
                   return (
                     <TableRow key={row.model}>
-                      <TableCell>{row.model}</TableCell>
-                      <TableCell>{formatWeight(row.weight)}</TableCell>
-                      <TableCell>
+                      <NameCell>{row.model}</NameCell>
+                      <NumberCell>{formatWeight(row.weight)}</NumberCell>
+                      <TableCell className="px-3">
                         {row.unpriced ? (
-                          <strong className="text-amber-700 dark:text-amber-300">
-                            No price – counts like {data.reference_model}
-                          </strong>
+                          <StatusBadge tone="warning" label={"No price – counts like " + data.reference_model} />
                         ) : (
                           pricing
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <Button
-                          size="sm"
-                          variant="outline"
+                          size="icon-sm"
+                          variant="ghost"
+                          title="Edit"
                           aria-label={"Edit weight for " + row.model}
                           onClick={() => setModel(row.model)}
                         >
-                          Edit
+                          <Pencil />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -196,7 +216,7 @@ export function ModelWeightsEditor({ session }: { session: Session }) {
                 })}
               </FairUseTable>
             ) : (
-              <p>No models yet.</p>
+              <p className="text-sm text-muted-foreground">No models yet.</p>
             )}
             {model && <OverrideEditor session={session} model={model} data={data} close={() => setModel(null)} />}
           </>
