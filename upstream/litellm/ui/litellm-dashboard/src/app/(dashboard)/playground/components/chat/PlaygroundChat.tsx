@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { ChevronDown, PanelRight, RotateCcw, SquarePen } from "lucide-react";
 import useCan from "@/app/(dashboard)/hooks/useCan";
 import { generateCodeSnippet } from "@/components/chat_ui/CodeSnippets";
-import { EndpointType, getEndpointType } from "@/components/chat_ui/mode_endpoint_mapping";
+import { EndpointType } from "@/components/chat_ui/mode_endpoint_mapping";
 import type { MessageType } from "@/components/chat_ui/types";
 import type { ModelGroup } from "@/components/llm_calls/fetch_models";
 import { customHeadersFromPairs } from "@/components/llm_calls/request_headers";
@@ -22,12 +22,11 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "@/lib/toast";
 import { useChatHistory } from "../../hooks/useChatHistory";
 import { useCodeInterpreter } from "../../hooks/useCodeInterpreter";
-import { filterModelsForEndpoint, isModelCompatibleWithEndpoint } from "../chat_ui/EndpointUtils";
-import RealtimePlayground from "../chat_ui/RealtimePlayground";
+import { endpointTypeForModel, filterModelsForEndpoint, isModelCompatibleWithEndpoint } from "../chat_ui/EndpointUtils";
 import { Composer } from "./Composer";
 import { EndpointMenu, VoiceMenu } from "./ComposerControls";
 import { Conversation, formatCost } from "./Conversation";
-import { capabilitiesFor, CODE_INTERPRETER_SUGGESTIONS, SUGGESTIONS } from "./endpointCapabilities";
+import { capabilitiesFor, CODE_INTERPRETER_SUGGESTIONS, isVoiceEndpoint, SUGGESTIONS } from "./endpointCapabilities";
 import { InspectorPanel, type CodeSdk } from "./Inspector";
 import { ByokKeyButton } from "./ByokConnect";
 import { McpDialog, serverName } from "./McpDialog";
@@ -49,6 +48,7 @@ import {
 import { usePlaygroundSend, type SendDeps } from "./usePlaygroundSend";
 import { usePlaygroundSettings } from "./usePlaygroundSettings";
 import { useIsWide } from "./useIsWide";
+import { VoicePane } from "./VoicePane";
 
 export type ProxySettings = Readonly<{ PROXY_BASE_URL?: string; LITELLM_UI_API_DOC_BASE_URL?: string | null }>;
 
@@ -193,9 +193,11 @@ export function PlaygroundChat({
   const selectModel = (model: string) => {
     const info = modelList.find((option) => option.model_group === model);
     const switchTo =
-      info?.mode && !isModelCompatibleWithEndpoint(info, settings.endpoint) ? getEndpointType(info.mode) : null;
+      info?.mode && !isModelCompatibleWithEndpoint(info, settings.endpoint) ? endpointTypeForModel(info) : null;
     update((current) => ({ ...(switchTo ? withEndpoint(current, switchTo) : current), model }));
   };
+
+  const selectedProviders = modelList.find((option) => option.model_group === settings.model)?.providers;
 
   const inspect = (index: number) => {
     setInspected(index);
@@ -444,13 +446,16 @@ export function PlaygroundChat({
             </ButtonGroup>
           </span>
         </div>
-        {settings.endpoint === EndpointType.REALTIME ? (
+        {isVoiceEndpoint(settings.endpoint) ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <RealtimePlayground
+            <VoicePane
+              key={settings.model ?? ""}
+              endpoint={settings.endpoint}
               accessToken={apiKey ?? ""}
               selectedModel={settings.model ?? ""}
               customProxyBaseUrl={settings.proxyBaseUrl || undefined}
               selectedGuardrails={settings.guardrails.length > 0 ? [...settings.guardrails] : undefined}
+              providers={selectedProviders}
             />
           </div>
         ) : (

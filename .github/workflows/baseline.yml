@@ -67,6 +67,8 @@ jobs:
           python3 scripts/test_identity.py "$IMAGE" --oidc-linking --browser --browser-proxy-port 0
       - name: Exercise OpenRouter image generation through the API and Playground
         run: python3 scripts/test_openrouter_images.py "$IMAGE"
+      - name: Exercise the Playground's voice models
+        run: python3 scripts/test_playground_live.py "$IMAGE"
       - name: Exercise independent provider and subscription extensions
         run: python3 scripts/test_extensions.py "$IMAGE"
       - name: Exercise browser identity and provider-token API journeys

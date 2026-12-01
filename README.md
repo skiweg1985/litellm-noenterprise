@@ -35,7 +35,8 @@ provider compatibility fixes,
 parallel streamed tool-call handling, OpenRouter native image generation in the
 Playground, GPT-Live voice sessions on Azure over WebSocket or WebRTC with client delegation,
 continuous speech translation with Azure Realtime Translate,
-Nova Sonic voice sessions on Bedrock in Bedrock's own event format, and an
+Nova Sonic voice sessions on Bedrock in Bedrock's own event format, GPT-Live and Nova Sonic
+voice chat in the Playground, and an
 optional OpenRouter classifier.
 No subscription or external deployment is configured by default.
 

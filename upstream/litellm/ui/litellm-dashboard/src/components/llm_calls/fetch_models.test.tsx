@@ -38,6 +38,20 @@ describe("fetchAvailableModels", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps the endpoints a model is served on", async () => {
+    modelHubCallMock.mockResolvedValue({
+      data: [
+        { model_group: "voice", mode: "realtime", supported_endpoints: ["/v1/live/sessions"] },
+        { model_group: "plain", mode: "chat", supported_endpoints: null },
+      ],
+    });
+
+    expect(await fetchAvailableModels("token")).toEqual([
+      { model_group: "plain", mode: "chat" },
+      { model_group: "voice", mode: "realtime", supported_endpoints: ["/v1/live/sessions"] },
+    ]);
+  });
+
   it("retains provider identity without inventing it for an unknown route", async () => {
     modelHubCallMock.mockResolvedValue({
       data: [

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getGatewayBaseUrl } from "@/components/networking";
-import { OPEN_AI_VOICE_SELECT_OPTIONS } from "./chatConstants";
+import { silence } from "./realtimeAudio";
+import { realtimeProfile } from "./realtimeVoices";
 
 interface RealtimeMessage {
   role: "user" | "assistant" | "system" | "status";
@@ -20,9 +21,12 @@ interface RealtimePlaygroundProps {
   selectedModel: string;
   customProxyBaseUrl?: string;
   selectedGuardrails?: string[];
+  providers?: readonly string[];
 }
 
-const sessionUpdate = (voice: string) =>
+const SILENCE_MILLISECONDS = 100;
+
+const sessionUpdate = (voice: string, extras: Readonly<Record<string, unknown>>) =>
   JSON.stringify({
     type: "session.update",
     session: {
@@ -33,6 +37,7 @@ const sessionUpdate = (voice: string) =>
       output_audio_format: "pcm16",
       input_audio_transcription: { model: "gpt-4o-mini-transcribe" },
       turn_detection: { type: "server_vad" },
+      ...extras,
     },
   });
 
@@ -41,6 +46,7 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
   selectedModel,
   customProxyBaseUrl,
   selectedGuardrails,
+  providers,
 }) => {
   const term = useTerminology();
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
@@ -48,13 +54,34 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [selectedVoice, setSelectedVoice] = useState("alloy");
+  const profile = realtimeProfile(providers);
+  const [pickedVoice, setPickedVoice] = useState<string | null>(null);
+  const selectedVoice = profile.voices.some((voice) => voice.value === pickedVoice)
+    ? pickedVoice ?? profile.defaultVoice
+    : profile.defaultVoice;
   const wsRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const nextPlayTimeRef = useRef(0);
+  const playingRef = useRef<AudioBufferSourceNode[]>([]);
+  const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopSilence = useCallback(() => {
+    if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
+    silenceTimerRef.current = null;
+  }, []);
+
+  const dropQueuedSpeechOn = useCallback(
+    (eventType: string) => {
+      if (eventType !== "input_audio_buffer.speech_started" || !profile.continuousAudio) return;
+      for (const source of playingRef.current) source.stop();
+      playingRef.current = [];
+      nextPlayTimeRef.current = 0;
+    },
+    [profile],
+  );
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -99,6 +126,10 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
     const startTime = Math.max(now, nextPlayTimeRef.current);
     source.start(startTime);
     nextPlayTimeRef.current = startTime + buffer.duration;
+    playingRef.current.push(source);
+    source.onended = () => {
+      playingRef.current = playingRef.current.filter((playing) => playing !== source);
+    };
   }, []);
 
   const connect = useCallback(async () => {
@@ -137,9 +168,10 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
           }
           const data = JSON.parse(raw);
           const type = data.type;
+          dropQueuedSpeechOn(type);
 
           if (type === "session.created") {
-            ws.send(sessionUpdate(selectedVoice));
+            ws.send(sessionUpdate(selectedVoice, profile.sessionExtras));
           } else if (type === "session.updated") {
             // session configured
           } else if (
@@ -194,8 +226,9 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
         setIsConnecting(false);
       };
 
-      ws.onclose = () => {
-        addMessage("status", "Disconnected");
+      ws.onclose = (event?: CloseEvent) => {
+        stopSilence();
+        addMessage("status", event?.reason ? `Disconnected: ${event.reason}` : "Disconnected");
         setIsConnected(false);
         setIsConnecting(false);
         wsRef.current = null;
@@ -215,10 +248,14 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
     addMessage,
     appendAssistantText,
     playAudioChunk,
+    profile,
+    dropQueuedSpeechOn,
+    stopSilence,
   ]);
 
   const disconnect = useCallback(() => {
     stopRecording();
+    stopSilence();
     wsRef.current?.close();
     wsRef.current = null;
     audioContextRef.current?.close();
@@ -231,10 +268,11 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
   const startRecording = useCallback(async () => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
 
-    wsRef.current.send(sessionUpdate(selectedVoice));
+    wsRef.current.send(sessionUpdate(selectedVoice, profile.sessionExtras));
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stopSilence();
       mediaStreamRef.current = stream;
 
       const ctx = audioContextRef.current || new AudioContext({ sampleRate: 24000 });
@@ -286,7 +324,7 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
     } catch (err: any) {
       addMessage("status", `Microphone error: ${err.message}`);
     }
-  }, [addMessage, selectedVoice]);
+  }, [addMessage, selectedVoice, profile, stopSilence]);
 
   const stopRecording = useCallback(() => {
     processorRef.current?.disconnect();
@@ -294,7 +332,13 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
     setIsRecording(false);
-  }, []);
+    if (!profile.continuousAudio || silenceTimerRef.current) return;
+    const audio = silence(SILENCE_MILLISECONDS);
+    silenceTimerRef.current = setInterval(() => {
+      if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+      wsRef.current.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
+    }, SILENCE_MILLISECONDS);
+  }, [profile]);
 
   const configureSessionRef = useRef(false);
 
@@ -302,8 +346,8 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     if (configureSessionRef.current) return;
     configureSessionRef.current = true;
-    wsRef.current.send(sessionUpdate(selectedVoice));
-  }, [selectedVoice]);
+    wsRef.current.send(sessionUpdate(selectedVoice, profile.sessionExtras));
+  }, [selectedVoice, profile]);
 
   const sendTextMessage = useCallback(() => {
     if (!inputText.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
@@ -326,6 +370,8 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
 
   useEffect(() => {
     return () => {
+      if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
+      processorRef.current?.disconnect();
       wsRef.current?.close();
       audioContextRef.current?.close();
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -347,14 +393,14 @@ const RealtimePlayground: React.FC<RealtimePlaygroundProps> = ({
         <div className="flex items-center gap-2">
           <Select
             value={selectedVoice}
-            onValueChange={(voice) => setSelectedVoice(voice ?? selectedVoice)}
+            onValueChange={(voice) => setPickedVoice(voice ?? selectedVoice)}
             disabled={isConnected}
           >
             <SelectTrigger size="sm" className="w-[220px]" aria-label="Voice">
-              <SelectValue>{OPEN_AI_VOICE_SELECT_OPTIONS.find((v) => v.value === selectedVoice)?.label}</SelectValue>
+              <SelectValue>{profile.voices.find((v) => v.value === selectedVoice)?.label}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {OPEN_AI_VOICE_SELECT_OPTIONS.map((voice) => (
+              {profile.voices.map((voice) => (
                 <SelectItem key={voice.value} value={voice.value}>
                   {voice.label}
                 </SelectItem>
