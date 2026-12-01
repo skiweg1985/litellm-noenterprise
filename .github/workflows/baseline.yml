@@ -46,6 +46,7 @@ jobs:
       - name: Verify import commands and complete source history
         run: |
           python3 -m unittest discover -s tests/baseline -v
+          python3 -m unittest discover -s tests/model_catalog -v
           python3 scripts/audit_source.py --vendor-ref origin/vendor/litellm
 
   build:
@@ -115,6 +116,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: Catalog startup and cross-worker reload
+            id: catalog-runtime
+            commands: |
+              python3 scripts/test_model_catalog_runtime.py "$IMAGE"
           - name: Browser identity and provider-token API journeys
             id: identity
             commands: |

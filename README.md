@@ -9,7 +9,10 @@ is **LiteLLM 1.109.5**.
 The reviewed upstream snapshot and independent build tooling are implemented.
 The dashboard is rebuilt from source. The image ships a
 [checked model catalog](docs/upstream.md#model-catalog) that can be newer than
-the imported release. [Generic OIDC identity](docs/identity.md)
+the imported release. The bundled catalog remains the default. Operators can
+[enable six-hour reloads](docs/upstream.md#activate-runtime-loading) from the
+checked `model-catalog` branch independently of an image update.
+[Generic OIDC identity](docs/identity.md)
 now supports browser sessions and provider-token API access with claim-based
 admission, stable accounts, and ordered role mapping. User administration supports
 [reviewed links to existing accounts](docs/identity.md#link-an-existing-account)
@@ -48,6 +51,7 @@ python3 -m unittest discover -s tests/baseline -v
 python3 scripts/audit_source.py
 python3 scripts/audit_image.py litellm-noenterprise:1.109.5
 python3 scripts/smoke_image.py litellm-noenterprise:1.109.5
+python3 scripts/test_model_catalog_runtime.py litellm-noenterprise:1.109.5
 python3 scripts/test_identity.py litellm-noenterprise:1.109.5
 python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
 ```
