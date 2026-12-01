@@ -84,6 +84,13 @@ jobs:
         run: |
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
           python3 scripts/audit_image.py "$IMAGE"
+      - name: Check the bundled catalog in the installed image
+        if: github.event_name != 'push'
+        run: |
+          docker run --rm --network none --entrypoint python \
+            -e CHECKED_CATALOG_DIR=/checked -v "$PWD/catalog:/checked:ro" \
+            -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
+            "$IMAGE" /tests/test_model_catalog.py -v CandidateCatalogTests
       - name: Save the image for the test jobs
         if: github.event_name != 'push'
         shell: bash
