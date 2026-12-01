@@ -125,6 +125,8 @@ Introduced in #28 (settings), #31 (linking) and #33 (Entra preset).
 - `proxy/auth/auth_utils.py`: since 1.109.5 the request body check rejects
   `client_secret` outside listed routes. `PUT /oidc/settings` is listed, so the
   settings form can store the identity provider's client secret.
+- Browser test `tests/e2e/ui/oidc-settings/helpers.ts`: waits for focus on the
+  selected option before it selects by keyboard.
 
 ## Personal MCP connections
 
