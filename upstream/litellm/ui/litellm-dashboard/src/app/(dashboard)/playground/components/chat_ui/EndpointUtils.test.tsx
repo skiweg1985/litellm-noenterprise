@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelGroup } from "@/components/llm_calls/fetch_models";
-import { determineEndpointType, filterModelsForEndpoint, isModelCompatibleWithEndpoint } from "./EndpointUtils";
+import {
+  determineEndpointType,
+  endpointTypeForModel,
+  filterModelsForEndpoint,
+  isModelCompatibleWithEndpoint,
+} from "./EndpointUtils";
 import { EndpointType } from "@/components/chat_ui/mode_endpoint_mapping";
 
 vi.mock("@/components/chat_ui/mode_endpoint_mapping", async (importOriginal) => {
@@ -262,5 +267,47 @@ describe("isModelCompatibleWithEndpoint / filterModelsForEndpoint", () => {
     expect(
       filterModelsForEndpoint([imageEditModel, imageModel], EndpointType.IMAGE_EDITS).map((m) => m.model_group),
     ).toEqual(["gpt-image-1", "dall-e-3"]);
+  });
+});
+
+describe("GPT-Live models", () => {
+  const realtimeMode = { mode: "realtime", providers: ["azure"] };
+  const live: ModelGroup = { ...realtimeMode, model_group: "voice", supported_endpoints: ["/v1/live/sessions"] };
+  const realtime: ModelGroup = {
+    ...realtimeMode,
+    model_group: "gpt-realtime-2.1",
+    supported_endpoints: ["/v1/realtime"],
+  };
+  const nova: ModelGroup = { model_group: "nova-sonic-2.5", mode: "realtime", providers: ["bedrock"] };
+  const unpriced: ModelGroup = { ...realtimeMode, model_group: "gpt-live-1" };
+  const unknown: ModelGroup = { ...realtimeMode, model_group: "own-name" };
+  const chat: ModelGroup = { model_group: "gpt-5", mode: "chat", providers: ["azure"] };
+  const models = [live, realtime, nova, unpriced, unknown, chat];
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("@/components/chat_ui/mode_endpoint_mapping")>(
+      "@/components/chat_ui/mode_endpoint_mapping",
+    );
+    vi.mocked(getEndpointType).mockImplementation(actual.getEndpointType);
+  });
+
+  it.each([
+    [live, EndpointType.LIVE],
+    [unpriced, EndpointType.LIVE],
+    [realtime, EndpointType.REALTIME],
+    [nova, EndpointType.REALTIME],
+    [unknown, EndpointType.REALTIME],
+    [chat, EndpointType.CHAT],
+  ])("sends $model_group to its endpoint", (model, endpoint) => {
+    expect(endpointTypeForModel(model)).toBe(endpoint);
+    expect(determineEndpointType(model.model_group, models)).toBe(endpoint);
+  });
+
+  it("offers them on their own endpoint, next to Azure models of unknown kind", () => {
+    expect(filterModelsForEndpoint(models, EndpointType.LIVE)).toEqual([live, unpriced, unknown]);
+  });
+
+  it("does not offer them on the Realtime endpoint, which refuses them", () => {
+    expect(filterModelsForEndpoint(models, EndpointType.REALTIME)).toEqual([realtime, nova, unknown]);
   });
 });

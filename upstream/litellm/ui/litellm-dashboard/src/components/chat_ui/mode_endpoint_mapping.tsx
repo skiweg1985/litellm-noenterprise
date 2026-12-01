@@ -29,6 +29,7 @@ export enum EndpointType {
   A2A_AGENTS = "a2a_agents",
   MCP = "mcp",
   REALTIME = "realtime",
+  LIVE = "live",
   INTERACTIONS = "interactions",
 }
 

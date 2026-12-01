@@ -289,6 +289,7 @@ export async function dispatchRequest(context: DispatchContext): Promise<void> {
       return;
     }
     case EndpointType.REALTIME:
+    case EndpointType.LIVE:
     case EndpointType.VIDEO:
       return;
   }

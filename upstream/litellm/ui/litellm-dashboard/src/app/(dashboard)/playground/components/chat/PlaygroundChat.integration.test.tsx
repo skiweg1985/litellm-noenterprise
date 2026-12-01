@@ -232,6 +232,33 @@ describe("PlaygroundChat", () => {
     expect((chatRequest.mock.calls[0] as ChatArgs)[13]).toEqual(["srv-1"]);
   });
 
+  it("opens a GPT-Live model in the live pane and a Nova Sonic model with Amazon's voices", async () => {
+    vi.mocked(fetchAvailableModels).mockResolvedValue([
+      { model_group: "voice", mode: "realtime", providers: ["azure"], supported_endpoints: ["/v1/live/sessions"] },
+      { model_group: "sonic", mode: "realtime", providers: ["bedrock"] },
+    ]);
+    Element.prototype.scrollIntoView = vi.fn();
+    preload({ endpointType: "live" });
+    const user = userEvent.setup();
+    const first = renderChat();
+    await settled();
+
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
+    expect(screen.queryByRole("option", { name: "sonic" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "voice" }));
+    expect(screen.getByText("Live Voice Chat")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Voice" })).toHaveTextContent("Marin");
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    first.unmount();
+
+    sessionStorage.clear();
+    preload({ endpointType: "realtime", selectedModel: "sonic" });
+    renderChat();
+    await settled();
+    expect(screen.getByText("Realtime Voice Chat")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Voice" })).toHaveTextContent("Tiffany");
+  });
+
   it("drops a saved model that the current key cannot use", async () => {
     const user = userEvent.setup();
     chatRequest.mockImplementation(replyWith("Hi there"));
