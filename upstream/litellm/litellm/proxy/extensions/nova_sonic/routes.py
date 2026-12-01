@@ -12,6 +12,7 @@ import logging
 
 from fastapi import Depends, Request, WebSocket
 
+from ..route_table import occupied_paths
 from .policy import PATHS, SCOPE_KEY, SonicError, error_frame, query_model
 
 logger = logging.getLogger(__name__)
@@ -164,8 +165,7 @@ async def handle(websocket, auth, proxy):
 def register(app):
     from litellm.proxy.auth.user_api_key_auth import user_api_key_auth_websocket
 
-    existing = {getattr(route, "path", None) for route in app.routes}
-    if existing.intersection(PATHS):
+    if occupied_paths(app).intersection(PATHS):
         raise RuntimeError("Nova Sonic route already exists.")
 
     async def sonic_sessions(
