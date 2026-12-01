@@ -53,6 +53,7 @@ test files.
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
+| [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 
 Pull request numbers refer to
@@ -319,6 +320,13 @@ packaged backup file and the copy embedded in the native extension.
   fill the viewport only from the `md` breakpoint. On phones, the toolbar,
   banners and pagination collapsed the rows behind the sticky header; there the
   table now keeps its natural height and the page scrolls.
+
+## Startup banner
+
+- #55: `proxy/common_utils/banner.py` adds the subtitle line
+  `noenterprise · sudo-ai.de` below the LiteLLM logo. The line is as wide as
+  the logo. The proxy prints the banner at startup, the `litellm-proxy` CLI
+  shell shows it, and the CLI SSO success page embeds it.
 
 ## Model price updates
 
