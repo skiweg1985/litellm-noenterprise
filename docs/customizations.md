@@ -50,6 +50,7 @@ test files.
 | [OpenRouter image generation](#openrouter-image-generation)                                     | #26           | [extensions.md](extensions.md#generate-images-with-openrouter)                |
 | [GPT-Live voice sessions on Azure](#gpt-live-on-azure)                                          | #35, #37      | [extensions.md](extensions.md#talk-to-gpt-live-on-azure)                      |
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
+| [Model prices in the dashboard](#model-prices-in-the-dashboard)                                 | #66           | —                                                                             |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
@@ -292,6 +293,25 @@ Introduced in #38. #40 skips spend logs for sessions without audio.
   `proxy/proxy_server.py`.
 - `LITELLM_TRANSLATE_MAX_SECONDS` limits a session (default 600, at most
   3600).
+
+## Model prices in the dashboard
+
+Introduced in #66.
+
+The model table and the model page also show prices per second of input and
+prices per audio token. Upstream 1.109.5 shows only text token prices and
+prices per second of output, so speech models appeared to have no price.
+
+- `utils/modelPriceLines.ts` (new) decides which prices to show. A price per
+  second of input is shown per hour, with the exact rate in the tooltip and on
+  the model page. The table and the model page share it.
+- `modelDataTransformer.ts` and `components/model_dashboard/types.ts` pass the
+  three price fields on. A price in `litellm_params` takes precedence.
+- `ModelsTableColumns.tsx` (`CostsCell`) and `ModelPricingSummary.tsx` render
+  these lines. The tooltip of the costs column lists every price with its unit.
+
+This changes the display only. The edit form has no field for these prices, and
+the public model hub still shows text token prices only.
 
 ## Nova Sonic on Bedrock
 
