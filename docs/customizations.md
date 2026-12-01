@@ -50,10 +50,15 @@ test files.
 | [OpenRouter image generation](#openrouter-image-generation)                                     | #26           | [extensions.md](extensions.md#generate-images-with-openrouter)                |
 | [GPT-Live voice sessions on Azure](#gpt-live-on-azure)                                          | #35, #37      | [extensions.md](extensions.md#talk-to-gpt-live-on-azure)                      |
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
+| [Model prices in the dashboard](#model-prices-in-the-dashboard)                                 | #66           | —                                                                             |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
+| [Playground voice models](#playground-voice-models)                                             | #68           | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
+| [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
+| [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
+| [Unpriced model monitoring](#unpriced-model-monitoring)                                         | #69           | [extensions.md](extensions.md#monitor-models-without-a-price)                 |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -279,6 +284,22 @@ Introduced in #35 (WebSocket, client delegation), extended in #37 (WebRTC).
   classification), `proxy/proxy_server.py` (registration).
 - `GPT_LIVE_MAX_SESSION_SECONDS` limits a session (default 1800).
 
+## Extension route collisions
+
+Each proxy extension refuses to register, and the proxy does not start, when
+one of its paths is already taken. Since FastAPI 0.137, `app.routes` no longer
+contains the paths of included routers, so the checks did not see most of them.
+
+- New: `litellm/proxy/extensions/route_table.py` lists the paths and methods of
+  the application, including nested routers and prefixes.
+- Modified: `register()` in `chatgpt_subscriptions`, `gpt_live`, `nova_sonic`
+  and `realtime_translate` checks against this list.
+- GPT-Live still removes upstream's live-session handler only when it is
+  registered on the application itself. If an update moves it into a router
+  included before the extensions, the proxy refuses to start.
+- Not checked: routes of lazy features, which are added after the extensions.
+  A test ensures that they do not use the same paths.
+
 ## Azure Realtime Translate
 
 Introduced in #38. #40 skips spend logs for sessions without audio.
@@ -290,6 +311,25 @@ Introduced in #38. #40 skips spend logs for sessions without audio.
   `proxy/proxy_server.py`.
 - `LITELLM_TRANSLATE_MAX_SECONDS` limits a session (default 600, at most
   3600).
+
+## Model prices in the dashboard
+
+Introduced in #66.
+
+The model table and the model page also show prices per second of input and
+prices per audio token. Upstream 1.109.5 shows only text token prices and
+prices per second of output, so speech models appeared to have no price.
+
+- `utils/modelPriceLines.ts` (new) decides which prices to show. A price per
+  second of input is shown per hour, with the exact rate in the tooltip and on
+  the model page. The table and the model page share it.
+- `modelDataTransformer.ts` and `components/model_dashboard/types.ts` pass the
+  three price fields on. A price in `litellm_params` takes precedence.
+- `ModelsTableColumns.tsx` (`CostsCell`) and `ModelPricingSummary.tsx` render
+  these lines. The tooltip of the costs column lists every price with its unit.
+
+This changes the display only. The edit form has no field for these prices, and
+the public model hub still shows text token prices only.
 
 ## Nova Sonic on Bedrock
 
@@ -313,12 +353,42 @@ catalog of the imported release ([rules and update](upstream.md#model-catalog)).
 Files under `upstream/litellm` are unchanged. The image build replaces the
 packaged backup file and the copy embedded in the native extension.
 
+## Playground voice models
+
+Upstream's Playground opens every model with mode `realtime` on `/v1/realtime`,
+with OpenAI's speech voices. GPT-Live is not served there, and Nova Sonic
+refuses those voices and receives 24 kHz audio declared as 16 kHz. The proxy
+is unchanged.
+
+- New in `playground/components/`: `chat/VoicePane.tsx`,
+  `chat_ui/LivePlayground.tsx`, `chat_ui/liveProtocol.ts`,
+  `chat_ui/realtimeAudio.ts` and `chat_ui/realtimeVoices.ts` (voices per
+  protocol with their sources).
+- Endpoint `/v1/live/sessions`: `mode_endpoint_mapping.tsx`,
+  `chat_ui/chatConstants.ts`, `chat_ui/EndpointUtils.tsx`,
+  `chat/endpointCapabilities.ts`, `chat/dispatchRequest.ts`,
+  `chat/Composer.tsx` and `chat/PlaygroundChat.tsx`. `llm_calls/fetch_models.tsx`
+  keeps the `supported_endpoints` that `/model_group/info` reports.
+- `chat_ui/RealtimePlayground.tsx`: documented Realtime voices (without the
+  speech-only `fable`, `nova` and `onyx`), the reason of a closed connection,
+  and for Bedrock models Amazon's voices, `input_sample_rate_hertz`, silence
+  while the microphone is off and dropped speech on interruption.
+- `scripts/test_playground_live.py` runs the Playground against a synthetic
+  Azure and a replaced Bedrock network client.
+
 ## Dashboard fixes
 
 - #41: tables with `fillHeight` (`components/shared/DataTable/DataTable.tsx`)
   fill the viewport only from the `md` breakpoint. On phones, the toolbar,
   banners and pagination collapsed the rows behind the sticky header; there the
   table now keeps its natural height and the page scrolls.
+
+## Startup banner
+
+- #55: `proxy/common_utils/banner.py` adds the subtitle line
+  `noenterprise · sudo-ai.de` below the LiteLLM logo. The line is as wide as
+  the logo. The proxy prints the banner at startup, the `litellm-proxy` CLI
+  shell shows it, and the CLI SSO success page embeds it.
 
 ## Model price updates
 
@@ -338,12 +408,32 @@ prices are `null`, so saving a model could delete its prices.
   which the backport does not. Emptying a price field still removes the price,
   through `litellm_params`.
 
-## Planned removals
+## Unpriced model monitoring
 
-- [#42](https://github.com/skiweg1985/litellm-noenterprise/issues/42):
-  remove the upstream upgrade banner and its unauthenticated request to the
-  GitHub releases API. It points to BerriAI releases that this distribution
-  does not install directly.
+Introduced in #69 (spec #63).
+
+- New package `litellm/proxy/extensions/unpriced_models/`: the
+  `/unpriced-models/prtg` route, the price check of router deployments, and the
+  query for recent requests with 0 USD.
+- Hook: `proxy/proxy_server.py` (registration).
+- The check reads what the router completes from the entry it registers in
+  `litellm.model_cost` under the deployment ID. The modes in which LiteLLM bills
+  the cost OpenRouter reports are listed in `prices.py`, and the quantities in
+  the spend logs in `requests.py`. Check both lists again with each update.
+- Upstream's `litellm_zero_cost_requests_total` metric is no replacement: it
+  ignores models without any price and needs Prometheus.
+
+## Removed upstream features
+
+- #46 (issue #42): no upgrade notice. Upstream's notice points to BerriAI
+  releases, which this distribution receives only through the reviewed vendor
+  import, and every proxy fetches release data from the upstream changelog and
+  the GitHub API. `components/Navbar/NotificationsBell/NotificationsBell.tsx`
+  (the upgrade banner's successor since 1.109.5) no longer looks up a release,
+  and `proxy/proxy_server.py` no longer registers `/get/latest_release_info`.
+  The `useLatestReleaseInfo` hook and
+  `ui_crud_endpoints/latest_release_endpoints.py` stay unused in the tree to
+  keep upstream merges small.
 
 ## Update checklist
 

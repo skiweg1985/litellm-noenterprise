@@ -336,6 +336,78 @@ IANA timezone. Monitoring responses omit device authorization codes.
 No monitoring endpoint, organization certificate, deployment address or account
 credential is configured in the distributed image.
 
+## Monitor models without a price
+
+A model without a price costs 0 USD and raises no error, so budgets and spend
+reports miss it. `GET /unpriced-models/prtg` reports such models in the PRTG
+format of the subscription monitoring. It only reads, and changes neither
+requests nor prices.
+
+The endpoint is disabled (503) unless `UNPRICED_MODELS_MONITORING_API_KEY` is
+set. Without it, the route reads neither the router nor the database. Requests
+send it as `X-Monitoring-Key`. The key grants no other access, and
+the subscription monitoring key does not work here.
+
+| Channel | Counts |
+| --- | --- |
+| Unpriced Deployments | Deployments without own prices and without a catalog price for their mode |
+| Incomplete Deployments | Deployments with own prices that lack fields LiteLLM does not complete |
+| Unverified Deployments | Informational: only fields are missing whose effect on the billed cost is not verified |
+| Provider Cost Deployments | Informational: billed only by the cost the provider reports |
+| Unpriced Requests 24h | Requests that consumed something and cost 0 USD |
+| Requests Without Provider Cost 24h | Requests to provider cost deployments for which the provider reported none, for example aborted streams |
+| Request Check | 1 if the request check worked, 0 if it failed |
+
+The message names the affected deployments and the missing fields, shortened to
+fit a PRTG message. Deployments that share a model name are told apart by the
+start of their deployment ID. The response contains no credentials, API bases,
+users or request contents.
+
+How deployments are judged:
+
+- Prices come from `litellm_params` and `model_info` and, without own prices,
+  from the catalog entry of `base_model` or of the model name.
+- An explicit price of 0 is intended, for example for self-hosted models. So is
+  a catalog price of 0. Set the price in `litellm_params`: `/model/new` and
+  `/model/update` ignore prices in `model_info`.
+- Own prices are compared with the catalog. Fields that the router completes are
+  not missing. LiteLLM 1.109.5 completes the cache read and cache write price,
+  the one-hour cache write price, the 200k cache prices, and service tier
+  prices, but only if the deployment has an input price. It does not complete output prices,
+  272k surcharges, or the 12-hour cache write price, which is then billed at the
+  base cache write price.
+- For token prices named as missing, an effect on the billed cost was measured
+  with 1.109.5. Audio and image cache prices showed none, and refined prices of
+  other units, such as per resolution, were not measured. Both are information
+  only.
+- Service tier, batch and tool prices do not count as missing. Prices per image,
+  second, character or page do not require token prices.
+- OpenRouter deployments are billed by reported cost for chat, Responses,
+  Messages, images and decisions. LiteLLM ignores the reported cost of
+  embeddings and speech, so these need a price.
+- ChatGPT subscriptions, auto routers and blocked deployments are left out.
+  Wildcard deployments have no price of their own; their requests are checked.
+
+How requests are judged:
+
+- Successful requests of the last 24 hours with 0 USD count if the spend log
+  holds tokens, seconds, images or pages.
+- The spend log holds no quantity for speech, rerank and most transcription
+  requests. A successful one counts without it.
+- Realtime sessions without tokens or billed seconds do not count.
+- Cache hits, failed requests, MCP calls, the proxy's own health checks, and
+  requests to free, blocked or subscription deployments do not count. Health
+  checks are recognized by their key, because any client can set their tag.
+- Requests whose deployment no longer exists are counted and labeled. So are
+  requests without a deployment, such as pass-through requests.
+- A stream the provider breaks off is logged as failed and does not count. One
+  the client leaves is logged as successful and counts.
+
+The database query covers 24 hours, uses the index on the start time, stops
+after five seconds, and is cached for one minute per worker. If it fails, the
+deployment channels remain, the two request channels are left out, and
+**Request Check** is 0. Without a database, the request check always fails.
+
 ## Generate images with OpenRouter
 
 Add an OpenRouter model with **image_generation** mode and its upstream model ID,
@@ -473,6 +545,25 @@ worker.
 
 GPT-Live through OpenAI's own API and Responses delegation are not supported.
 
+### Try GPT-Live in the Playground
+
+Select the endpoint `/v1/live/sessions`, the model and a voice, then click
+**Connect** and speak. The page uses the WebSocket, so audio runs through the
+proxy, needs no direct UDP path to Azure and works with several workers. The
+browser sends the key as the WebSocket subprotocol
+`openai-insecure-api-key.<key>`, as on `/v1/realtime`.
+
+The microphone is available on HTTPS pages and on localhost only. The list
+contains the voices of OpenAI's Live API reference. Microsoft documents only
+the default, `marin`; Azure may refuse others. GPT-Live has no event for typed
+messages, so the pane has no text field. The page answers every delegation with
+the note that no tools are available. **Mute** keeps the session open and
+billed; **Disconnect** ends it.
+
+The endpoint lists models whose price entry names `/v1/live/sessions`. A
+deployment with another name needs `base_model: azure/gpt-live-1`. Azure
+Realtime models without known endpoints are offered on both endpoints.
+
 ## Translate speech with Azure Realtime Translate
 
 Azure Realtime Translate turns continuous speech into translated audio and
@@ -606,6 +697,17 @@ failure without cost.
 `/v1/realtime` with Bedrock models keeps upstream's translation to the OpenAI
 Realtime protocol.
 
+### Try Nova Sonic in the Playground
+
+Select the endpoint `/v1/realtime`, the model and one of Amazon's voices, then
+click **Connect**. The Playground uses the translated protocol with the voices
+of Nova 2 and 2.5 Sonic and declares the 24 kHz it sends through the proxy's
+`input_sample_rate_hertz` session setting. Clients that send `pcm16` without
+that setting are declared to Bedrock as 16 kHz. After the microphone was used,
+the page keeps the audio stream open with silence until you disconnect, because
+Nova needs a continuous stream to detect the end of a turn and to accept typed
+messages. Bedrock can bill this input.
+
 ## Provider behavior
 
 - ChatGPT accepts the standard client request shape and handles an upstream SSE
@@ -630,12 +732,19 @@ Realtime protocol.
 ```sh
 python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
 python3 scripts/test_openrouter_images.py litellm-noenterprise:1.109.5
+python3 scripts/test_playground_live.py litellm-noenterprise:1.109.5
 python3 scripts/test_identity.py litellm-noenterprise:1.109.5
+python3 scripts/test_identity.py litellm-noenterprise:1.109.5 --response-cache --test-pattern test_unpriced_models.py
 ```
+
+The unpriced model check needs its own database and provider, so the general
+identity run skips it.
 
 The OpenRouter browser check requires the pinned Playwright dependencies in
 `upstream/litellm/tests/e2e/ui` and exercises the public proxy API, named credential resolution, and
-PNG/JPEG/SVG rendering with a controlled provider fixture.
+PNG/JPEG/SVG rendering with a controlled provider fixture. The voice check needs the same
+dependencies and `openssl`. It runs the Playground with a synthetic microphone against a
+synthetic Azure and the real Bedrock translation with a replaced network client.
 
 Extension checks run installed code with synthetic accounts and local mock
 services. They require no real subscription, deployment credentials or external

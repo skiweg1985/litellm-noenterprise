@@ -948,9 +948,6 @@ from litellm.proxy.spend_tracking.spend_management_endpoints import (
 from litellm.proxy.spend_tracking.spend_tracking_utils import get_logging_payload
 from litellm.proxy.tracing_runtime import manage_tracing
 from litellm.proxy.types_utils.utils import get_instance_fn
-from litellm.proxy.ui_crud_endpoints.latest_release_endpoints import (
-    router as latest_release_endpoints_router,
-)
 from litellm.proxy.ui_crud_endpoints.proxy_setting_endpoints import (
     router as ui_crud_endpoints_router,
 )
@@ -21908,7 +21905,8 @@ app.include_router(rust_control_plane_router)
 app.include_router(ui_crud_endpoints_router)
 app.include_router(moyai_router)
 app.include_router(user_banner_endpoints_router)
-app.include_router(latest_release_endpoints_router)
+# No upstream upgrade banner: releases reach this distribution only through the
+# reviewed vendor import, and the proxy makes no outbound request to GitHub.
 app.include_router(team_callback_router)
 app.include_router(budget_management_router)
 app.include_router(model_management_router)
@@ -21952,6 +21950,11 @@ register_realtime_translate(app)
 from litellm.proxy.extensions.nova_sonic.routes import register as register_nova_sonic
 
 register_nova_sonic(app)
+
+# Read-only monitoring of models without a price.
+from litellm.proxy.extensions.unpriced_models.routes import register as register_unpriced_models
+
+register_unpriced_models(app)
 app.include_router(agent_skills_discovery_router)
 # Eager: /models/{name}:method overlaps with the OpenAI /models endpoint.
 app.include_router(google_router)

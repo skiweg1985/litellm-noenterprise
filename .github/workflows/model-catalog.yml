@@ -1,0 +1,163 @@
+name: Model catalog
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      mass_change_reason:
+        description: 'Justification to allow unusual price changes above the limit (otherwise leave blank)'
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: model-catalog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.result.outputs.changed }}
+      digest: ${{ steps.result.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      failure: ${{ steps.failure.outputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Observe data branch and save comparison base
+        run: python3 scripts/publish_model_catalog.py snapshot "$RUNNER_TEMP/checked" "$RUNNER_TEMP/previous.json"
+      - name: Fetch catalog at the resolved upstream commit
+        id: upstream
+        shell: bash
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/BerriAI/litellm.git refs/heads/main | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          curl --fail --silent --show-error --retry 3 --max-time 120 \
+            "https://raw.githubusercontent.com/BerriAI/litellm/$revision/model_prices_and_context_window.json" -o "$RUNNER_TEMP/upstream.json"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - name: Apply distribution catalog rules
+        id: validation
+        shell: bash
+        env:
+          REVISION: ${{ steps.upstream.outputs.revision }}
+          REASON: ${{ inputs.mass_change_reason }}
+        run: |
+          args=()
+          if [[ -n "${REASON//[[:space:]]/}" ]]; then args+=(--allow-mass-change); fi
+          python3 scripts/update_model_catalog.py --upstream "$RUNNER_TEMP/upstream.json" --revision "$REVISION" \
+            --previous "$RUNNER_TEMP/previous.json" --catalog "$RUNNER_TEMP/checked" \
+            --report "$RUNNER_TEMP/checked/report.json" "${args[@]}" 2>"$RUNNER_TEMP/validation-error"
+          cp "$RUNNER_TEMP/checked/model_prices_and_context_window.json" catalog/
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - name: Cache compiled Rust dependencies
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: native-deps
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=catalog-native-deps-amd64
+          cache-to: type=gha,scope=catalog-native-deps-amd64,mode=max,ignore-error=true
+      - name: Build and test the candidate in the installed image
+        id: image
+        run: |
+          docker buildx build --platform linux/amd64 --progress plain --load \
+            --build-arg NATIVE_BASE=native-deps -t litellm-catalog:checked .
+          docker run --rm --network none --entrypoint python \
+            -e CHECKED_CATALOG_DIR=/checked -v "$RUNNER_TEMP/checked:/checked:ro" \
+            -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
+            litellm-catalog:checked /tests/test_model_catalog.py -v CandidateCatalogTests
+      - name: Identify checked bytes and compare with published catalog
+        id: result
+        shell: bash
+        run: |
+          checked="$RUNNER_TEMP/checked"
+          cmp "$checked/model_prices_and_context_window.json" catalog/model_prices_and_context_window.json
+          changed=true
+          if [[ $(cat "$checked/expected-tip") != absent ]] && cmp -s "$checked/model_prices_and_context_window.json" "$RUNNER_TEMP/previous.json"; then
+            changed=false
+          fi
+          digest=$(python3 scripts/publish_model_catalog.py fingerprint "$checked")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: steps.result.outputs.changed == 'true'
+        with:
+          name: checked-catalog-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checked/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Classify failure without forwarding external text
+        id: failure
+        if: failure()
+        env:
+          UPSTREAM: ${{ steps.upstream.outcome }}
+          VALIDATION: ${{ steps.validation.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+        run: |
+          reason=check
+          if [ "$UPSTREAM" = failure ]; then reason=upstream; fi
+          if [ "$VALIDATION" = failure ]; then
+            reason=validation
+            if grep -Eq '^update_model_catalog.py: error: [0-9]+ of [0-9]+ known entries have unusual price changes$' "$RUNNER_TEMP/validation-error"; then reason=prices; fi
+          fi
+          if [ "$IMAGE" = failure ]; then reason=image; fi
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.changed == 'true' && vars.MODEL_CATALOG_PAUSE_PUBLISHING != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.check.outputs.artifact }}
+          path: ${{ runner.temp }}/checked
+          merge-multiple: true
+      - name: Append the checked state if the branch still matches
+        env:
+          DIGEST: ${{ needs.check.outputs.digest }}
+          MODEL_CATALOG_PAUSE_PUBLISHING: ${{ vars.MODEL_CATALOG_PAUSE_PUBLISHING }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 scripts/publish_model_catalog.py publish "$RUNNER_TEMP/checked" "$DIGEST"
+
+  report:
+    needs: [check, publish]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reconcile failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK: ${{ needs.check.result }}
+          REASON: ${{ needs.check.outputs.failure }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          status=healthy
+          if [ "$CHECK" != success ]; then status=${REASON:-check};
+          elif [ "$PUBLISH" != success ] && [ "$PUBLISH" != skipped ]; then status=publish; fi
+          python3 scripts/report_model_catalog.py "$status"

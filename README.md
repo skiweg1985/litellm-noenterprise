@@ -9,7 +9,10 @@ is **LiteLLM 1.109.5**.
 The reviewed upstream snapshot and independent build tooling are implemented.
 The dashboard is rebuilt from source. The image ships a
 [checked model catalog](docs/upstream.md#model-catalog) that can be newer than
-the imported release. [Generic OIDC identity](docs/identity.md)
+the imported release. The bundled catalog remains the default. Operators can
+[enable six-hour reloads](docs/upstream.md#activate-runtime-loading) from the
+checked `model-catalog` branch independently of an image update.
+[Generic OIDC identity](docs/identity.md)
 now supports browser sessions and provider-token API access with claim-based
 admission, stable accounts, and ordered role mapping. User administration supports
 [reviewed links to existing accounts](docs/identity.md#link-an-existing-account)
@@ -29,13 +32,14 @@ subscription creation, naming, connection and retirement in the dashboard,
 model creation with fixed subscriptions, ordered reserves or distributed requests,
 optional bulk assignment with a review of each change,
 per-attempt subscription logs, observed usage by subscription and connection revision,
-quota monitoring, dashboard controls for subscription access and price-weighted fair use,
+quota monitoring, monitoring of models without a price, dashboard controls for subscription access and price-weighted fair use,
 personal subscription usage with allowances and reset times,
 provider compatibility fixes,
 parallel streamed tool-call handling, OpenRouter native image generation in the
 Playground, GPT-Live voice sessions on Azure over WebSocket or WebRTC with client delegation,
 continuous speech translation with Azure Realtime Translate,
-Nova Sonic voice sessions on Bedrock in Bedrock's own event format, and an
+Nova Sonic voice sessions on Bedrock in Bedrock's own event format, GPT-Live and Nova Sonic
+voice chat in the Playground, and an
 optional OpenRouter classifier.
 No subscription or external deployment is configured by default.
 
@@ -47,6 +51,7 @@ python3 -m unittest discover -s tests/baseline -v
 python3 scripts/audit_source.py
 python3 scripts/audit_image.py litellm-noenterprise:1.109.5
 python3 scripts/smoke_image.py litellm-noenterprise:1.109.5
+python3 scripts/test_model_catalog_runtime.py litellm-noenterprise:1.109.5
 python3 scripts/test_identity.py litellm-noenterprise:1.109.5
 python3 scripts/test_extensions.py litellm-noenterprise:1.109.5
 ```

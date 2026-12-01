@@ -8,14 +8,18 @@ export const perSecondCostTiers = (modelInfo: Record<string, unknown> | null | u
     return resolution !== undefined && typeof value === "number" ? [{ resolution, cost: value }] : [];
   });
 
-interface RawLitellmParams extends LiteLLMParams {
-  output_cost_per_second?: number;
+interface RawUnitCosts {
+  input_cost_per_second?: number | null;
+  output_cost_per_second?: number | null;
+  input_cost_per_audio_token?: number | null;
+  output_cost_per_audio_token?: number | null;
 }
 
-interface RawModelInfo extends ModelInfo {
+type RawLitellmParams = LiteLLMParams & RawUnitCosts;
+
+interface RawModelInfo extends ModelInfo, RawUnitCosts {
   input_cost_per_token?: number | null;
   output_cost_per_token?: number | null;
-  output_cost_per_second?: number;
   max_tokens?: number;
   max_input_tokens?: number;
   [key: string]: unknown;
@@ -30,6 +34,9 @@ export interface RawModel {
 
 const costPerMillionTokens = (costPerToken: number | null | undefined): string | null =>
   costPerToken == null ? null : (Number(costPerToken) * 1000000).toFixed(2);
+
+const unitCost = (model: RawModel, field: keyof RawUnitCosts): number | null =>
+  model.litellm_params[field] ?? model.model_info?.[field] ?? null;
 
 const resolveProvider = (
   litellmModelName: string | null | undefined,
@@ -52,7 +59,10 @@ const transformModel = (rawModel: RawModel, getProviderFromModel: (model: string
     provider: resolveProvider(litellmParams.model, litellmParams.custom_llm_provider, getProviderFromModel),
     input_cost: costPerMillionTokens(modelInfo?.input_cost_per_token),
     output_cost: costPerMillionTokens(modelInfo?.output_cost_per_token),
-    output_cost_per_second: litellmParams.output_cost_per_second ?? modelInfo?.output_cost_per_second ?? null,
+    input_cost_per_second: unitCost(model, "input_cost_per_second"),
+    output_cost_per_second: unitCost(model, "output_cost_per_second"),
+    input_cost_per_audio_token: unitCost(model, "input_cost_per_audio_token"),
+    output_cost_per_audio_token: unitCost(model, "output_cost_per_audio_token"),
     output_cost_per_second_tiers: perSecondCostTiers(modelInfo),
     litellm_model_name: litellmParams.model,
     max_tokens: modelInfo?.max_tokens,

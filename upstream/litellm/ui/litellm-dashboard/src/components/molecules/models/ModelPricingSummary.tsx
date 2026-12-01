@@ -1,11 +1,10 @@
 import { ModelData, ModelInfo } from "@/components/model_dashboard/types";
 import { Badge } from "@/components/ui/badge";
 import { formatPerSecondCost } from "@/utils/dataUtils";
+import { modelPriceLines, type PriceFields } from "@/utils/modelPriceLines";
 
-type PricingFields = Pick<
-  ModelData,
-  "input_cost" | "output_cost" | "output_cost_per_second" | "output_cost_per_second_tiers"
-> & { model_info?: Pick<ModelInfo, "pricing_overrides"> };
+type PricingFields = PriceFields &
+  Pick<ModelData, "output_cost_per_second_tiers"> & { model_info?: Pick<ModelInfo, "pricing_overrides"> };
 
 function PricingSource({ overrides }: { overrides: string[] | undefined }) {
   if (overrides === undefined) return null;
@@ -23,20 +22,19 @@ function PricingSource({ overrides }: { overrides: string[] | undefined }) {
 }
 
 export function ModelPricingSummary({ model }: { model: PricingFields }) {
-  const perSecond = model.output_cost_per_second;
-  const hasPerSecond = perSecond != null;
-  const showInput = model.input_cost != null && (!hasPerSecond || Number(model.input_cost) > 0);
-  const showOutput = model.output_cost != null && (!hasPerSecond || Number(model.output_cost) > 0);
+  const lines = modelPriceLines(model);
 
-  if (!showInput && !showOutput && !hasPerSecond) {
+  if (lines.length === 0) {
     return <p className="mt-2 text-sm text-muted-foreground">-</p>;
   }
 
   return (
     <div className="mt-2">
-      {showInput && <p className="text-sm">Input: ${model.input_cost}/1M tokens</p>}
-      {showOutput && <p className="text-sm">Output: ${model.output_cost}/1M tokens</p>}
-      {hasPerSecond && <p className="text-sm">Output: {formatPerSecondCost(perSecond)}</p>}
+      {lines.map(({ detail }) => (
+        <p key={detail} className="text-sm">
+          {detail}
+        </p>
+      ))}
       {(model.output_cost_per_second_tiers ?? []).map(({ resolution, cost }) => (
         <p key={resolution} className="text-sm">
           Output ({resolution}): {formatPerSecondCost(cost)}

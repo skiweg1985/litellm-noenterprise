@@ -10,7 +10,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DraftAttachments } from "./ComposerControls";
 import type { DraftFile } from "./composerFiles";
-import { ACCEPT_FOR, ATTACH_LABEL, type Capabilities } from "./endpointCapabilities";
+import { ACCEPT_FOR, ATTACH_LABEL, type Capabilities, isVoiceEndpoint } from "./endpointCapabilities";
 import { ChecklistMenu, type OptionGroup } from "./Pickers";
 
 export type ChecklistProps = Readonly<{
@@ -116,7 +116,7 @@ export function Composer({
   sendDisabled: boolean;
 }) {
   const isDirectCall = endpoint === EndpointType.MCP;
-  const isRealtime = endpoint === EndpointType.REALTIME;
+  const isRealtime = isVoiceEndpoint(endpoint);
   const message = useRef<HTMLTextAreaElement>(null);
   const focusMessage = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;

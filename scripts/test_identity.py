@@ -43,6 +43,7 @@ if args.browser and args.browser_proxy_port == 0:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         args.browser_proxy_port = listener.getsockname()[1]
+unpriced_models = args.test_pattern == "test_unpriced_models.py"
 root = Path(__file__).resolve().parents[1]
 prefix = "litellm-ne-identity-" + uuid.uuid4().hex[:8]
 containers = []
@@ -264,6 +265,8 @@ general_settings:
             args.image,
             "/work/tests/identity/fixtures/issuer.py",
         )
+        if unpriced_models:
+            run("provider", *mount, "--entrypoint", "python", args.image, "/work/tests/identity/fixtures/provider.py")
         source_env = (["-e", "PYTHONPATH=/work/upstream/litellm"] if args.source_overlay else [])
         if args.source_overlay and (args.oidc_settings or args.oidc_linking):
             source_env = []
@@ -287,6 +290,7 @@ general_settings:
             "OIDC_TEST_CLIENT_SECRET=fixture-only",
             *(["-e", "LITELLM_SALT_KEY="] if args.oidc_empty_salt else []),
             *(["-e", "UI_USERNAME=admin", "-e", "UI_PASSWORD=fixture-settings-admin-only"] if (args.oidc_settings or args.oidc_linking) else []),
+            *(["-e", "UNPRICED_MODELS_MONITORING_API_KEY=fixture-monitoring-key"] if unpriced_models else []),
             "-e", "CHATGPT_AUTH_BASE=http://chatgpt:8091",
             "-e", "CHATGPT_API_BASE=http://chatgpt:8091",
             "-e", "CHATGPT_MODELS_URL=http://chatgpt:8091/models",
@@ -370,6 +374,8 @@ general_settings:
             "-e", "OIDC_EMPTY_SALT_MODE=" + str(args.oidc_empty_salt).lower(),
             "-e",
             "EXPECTED_API_SCOPE=" + args.api_scope_name,
+            "-e",
+            "UNPRICED_MODELS_CHECKS=" + str(unpriced_models).lower(),
             "-e",
             "SUBSCRIPTION_CAPACITY_CHECKS=" + str(args.test_pattern == "test_subscription_capacity.py").lower(),
             "-e",

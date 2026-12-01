@@ -162,14 +162,17 @@ describe("NotificationsBell", () => {
     localStorage.clear();
   });
 
-  it("builds the new version notice from the proxy version and the latest release", async () => {
+  it("shows no new version notice and looks up no release, even when a newer one exists", async () => {
     vi.mocked(useHealthReadinessDetails).mockReturnValue({
       data: { status: "healthy", litellm_version: "1.102.0" },
     } as ReturnType<typeof useHealthReadinessDetails>);
     vi.mocked(useLatestReleaseInfo).mockReturnValue({ data: RELEASE } as ReturnType<typeof useLatestReleaseInfo>);
     const user = userEvent.setup();
     renderWithProviders(<NotificationsBell accessToken="token" />);
-    await user.click(bell(2));
-    expect(announcement("LiteLLM v1.103.0 is available")).toHaveTextContent("Your current version is v1.102.0");
+    await user.click(bell(1));
+    expect(screen.getAllByRole("article").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "LiteLLM Auto Router",
+    ]);
+    expect(useLatestReleaseInfo).not.toHaveBeenCalled();
   });
 });

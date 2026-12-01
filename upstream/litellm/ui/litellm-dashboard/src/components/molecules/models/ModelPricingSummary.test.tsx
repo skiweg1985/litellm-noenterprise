@@ -47,6 +47,25 @@ describe("ModelPricingSummary", () => {
     expect(screen.queryByText("Output: $0.00/1M tokens")).not.toBeInTheDocument();
   });
 
+  it("shows the price of a model billed by the second of input", () => {
+    render(
+      <ModelPricingSummary model={{ input_cost: null, output_cost: null, input_cost_per_second: 0.000833333333333 }} />,
+    );
+    expect(screen.getByText("Input: $3.00/h ($0.000833/s)")).toBeInTheDocument();
+    expect(screen.queryByText("-")).not.toBeInTheDocument();
+  });
+
+  it("shows audio token prices next to text token prices", () => {
+    render(
+      <ModelPricingSummary
+        model={{ ...tokenPriced, input_cost_per_audio_token: 0.000032, output_cost_per_audio_token: 0.000064 }}
+      />,
+    );
+    expect(screen.getByText("Input: $1.50/1M tokens")).toBeInTheDocument();
+    expect(screen.getByText("Audio input: $32.00/1M tokens")).toBeInTheDocument();
+    expect(screen.getByText("Audio output: $64.00/1M tokens")).toBeInTheDocument();
+  });
+
   it("renders a dash when the model has no pricing at all", () => {
     render(<ModelPricingSummary model={{ input_cost: null, output_cost: null }} />);
     expect(screen.getByText("-")).toBeInTheDocument();

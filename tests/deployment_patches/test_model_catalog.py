@@ -1,4 +1,9 @@
 """The shipped model catalog as the installed proxy reads it."""
+import hashlib
+from importlib.resources import files
+import json
+import os
+from pathlib import Path
 import unittest
 
 import litellm
@@ -12,6 +17,27 @@ AZURE, CHATGPT = "azure/gpt-6.2-astra", "chatgpt/gpt-6.2-astra"
 def deployment(group, model, number=0, **params):
     return {"model_name": group, "model_info": {"id": f"{group}-{number}"},
             "litellm_params": {"model": model, "api_key": "test", "api_base": "http://localhost", **params}}
+
+
+@unittest.skipUnless(os.getenv('CHECKED_CATALOG_DIR'), 'requires an independently checked candidate')
+class CandidateCatalogTests(unittest.TestCase):
+    def test_installed_candidate(self):
+        candidate = Path(os.environ['CHECKED_CATALOG_DIR'])
+        expected = (candidate / 'model_prices_and_context_window.json').read_bytes()
+        source = json.loads((candidate / 'source.json').read_bytes())
+        self.assertEqual(hashlib.sha256(expected).hexdigest(), source['catalog_sha256'])
+        installed = files('litellm').joinpath('model_prices_and_context_window_backup.json').read_bytes()
+        self.assertTrue(installed == expected, 'installed catalog differs from checked bytes')
+        from litellm.rust_bridge import _native
+        self.assertTrue(_native.bundled_model_cost_map() == expected, 'native catalog differs from checked bytes')
+        info = get_model_cost_map_source_info()
+        self.assertEqual(info['source'], 'local')
+        revision = hashlib.sha1(b'blob %d\0' % len(expected) + expected, usedforsecurity=False).hexdigest()
+        self.assertEqual(info['source_revision'], revision)
+        entry = json.loads(expected)[AZURE]
+        model = litellm.get_model_info(AZURE)
+        for field in ('input_cost_per_token', 'output_cost_per_token', 'mode'):
+            self.assertEqual(model[field], entry[field])
 
 
 class ModelCatalogTests(unittest.TestCase):
