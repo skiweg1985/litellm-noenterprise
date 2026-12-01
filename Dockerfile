@@ -54,7 +54,7 @@ COPY upstream/litellm/litellm-proxy-extras/ /build/proxy-extras/
 RUN uv pip install --python /opt/venv/bin/python --no-deps /build/package /build/proxy-extras
 COPY upstream/litellm/schema.prisma /app/schema.prisma
 RUN /opt/venv/bin/prisma generate --schema=/app/schema.prisma
-RUN /opt/venv/bin/python -c "import litellm.rust_bridge._native, importlib.util; assert importlib.util.find_spec('litellm_enterprise') is None; assert importlib.util.find_spec('enterprise') is None"
+RUN --network=none LITELLM_LOCAL_MODEL_COST_MAP=True /opt/venv/bin/python -c "import litellm.rust_bridge._native, importlib.util; assert importlib.util.find_spec('litellm_enterprise') is None; assert importlib.util.find_spec('enterprise') is None"
 
 FROM base AS runtime
 COPY --from=ui /usr/local/bin/node /usr/local/bin/node
