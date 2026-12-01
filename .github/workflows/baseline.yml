@@ -86,6 +86,8 @@ jobs:
           python3 scripts/test_identity.py "$IMAGE" --test-pattern test_subscription_headers.py
           python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_conversion.py
           python3 scripts/test_identity.py "$IMAGE" --proxy-workers 2 --test-pattern test_subscription_bulk.py
+      - name: Exercise unpriced model monitoring with a database and a controlled provider
+        run: python3 scripts/test_identity.py "$IMAGE" --response-cache --test-pattern test_unpriced_models.py
       - name: Save the tested image
         if: github.event_name == 'workflow_dispatch'
         shell: bash

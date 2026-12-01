@@ -58,6 +58,7 @@ test files.
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 | [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
+| [Unpriced model monitoring](#unpriced-model-monitoring)                                         | #69           | [extensions.md](extensions.md#monitor-models-without-a-price)                 |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -406,6 +407,21 @@ prices are `null`, so saving a model could delete its prices.
   `model_info`. This covers data that became stale after the page was loaded,
   which the backport does not. Emptying a price field still removes the price,
   through `litellm_params`.
+
+## Unpriced model monitoring
+
+Introduced in #69 (spec #63).
+
+- New package `litellm/proxy/extensions/unpriced_models/`: the
+  `/unpriced-models/prtg` route, the price check of router deployments, and the
+  query for recent requests with 0 USD.
+- Hook: `proxy/proxy_server.py` (registration).
+- The check reads what the router completes from the entry it registers in
+  `litellm.model_cost` under the deployment ID. The modes in which LiteLLM bills
+  the cost OpenRouter reports are listed in `prices.py`, and the quantities in
+  the spend logs in `requests.py`. Check both lists again with each update.
+- Upstream's `litellm_zero_cost_requests_total` metric is no replacement: it
+  ignores models without any price and needs Prometheus.
 
 ## Removed upstream features
 
