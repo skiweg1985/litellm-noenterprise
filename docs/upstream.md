@@ -223,8 +223,8 @@ upstream commit and can be newer than the imported release:
 - `model_prices_and_context_window.json`: the shipped catalog.
 - `source.json`: the upstream commit and the SHA-256 of both files.
 
-The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so the proxy loads no other
-catalog. A catalog change takes effect with the next image.
+The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so the bundled catalog is
+used unless a deployment explicitly enables remote loading.
 
 `scripts/update_model_catalog.py` applies these rules:
 
@@ -241,17 +241,95 @@ catalog. A catalog change takes effect with the next image.
 - Invalid input, or a catalog with fewer than 95 percent of the previous entries,
   stops the run before any file is written.
 
-Update the catalog with the upstream commit to use:
+### Publish and monitor the catalog
+
+`model-catalog.yml` on `main` checks daily. Start an additional check with
+`gh workflow run model-catalog.yml --ref main`. Before first publication, apply
+an active branch ruleset targeting `model-catalog` that blocks deletion and
+force pushes but permits the publisher to create the branch and fast-forward
+it. Leave `main` protection in place. Do not initialize the branch from `main`
+or merge it back. The workflow compares against the bundle on its first run.
+Verify the schedule, job permissions and ruleset during rollout.
+
+Each changed publication records the catalog, `source.json` and `report.json`
+in one commit at the root of `model-catalog`. A successful unchanged check
+creates no commit. Monitor the workflow from another system, for example by
+running this command daily and alerting on any nonzero exit:
 
 ```sh
-revision=<full upstream commit>
-curl -fL "https://raw.githubusercontent.com/BerriAI/litellm/$revision/model_prices_and_context_window.json" -o /tmp/model-catalog.json
-python3 scripts/update_model_catalog.py --upstream /tmp/model-catalog.json --revision "$revision" --previous catalog/model_prices_and_context_window.json --report /tmp/model-catalog-report.json
-python3 -m unittest discover -s tests/baseline -v
+python3 scripts/check_catalog_staleness.py
 ```
 
-Run the update after importing a new release as well. `tests/baseline` fails while
-`catalog/` misses an entry of the release or has different rules.
+Exit 1 means no successful scheduled or manual run on `main` in the last three
+days. Exit 2 means the monitor could not determine the status. Monitoring from
+outside Actions catches a stopped schedule, including GitHub disabling it after
+60 days of repository inactivity.
+
+### Activate runtime loading
+
+Use a test instance first. Confirm direct HTTPS access to the raw file host,
+the actual worker count, and startup time and memory with the full catalog.
+Set both variables in the deployment and restart with the **same image**:
+
+```sh
+LITELLM_LOCAL_MODEL_COST_MAP=False
+LITELLM_MODEL_COST_MAP_URL=https://raw.githubusercontent.com/skiweg1985/litellm-noenterprise/model-catalog/model_prices_and_context_window.json
+```
+
+Keep the deployment's normal worker count and shared proxy database. The
+installed-image test covers two separately addressable workers. With
+administrative access:
+
+1. Read `GET /model/cost_map/source` on each worker. Expect `source: remote`,
+   the configured URL and a `source_revision` matching the catalog's Git blob
+   ID (`git rev-parse origin/model-catalog:model_prices_and_context_window.json`
+   after fetching the branch). This is not the upstream commit in `source.json`.
+2. Set `POST /schedule/model_cost_map_reload?hours=6`. Read
+   `GET /schedule/model_cost_map_reload/status` and check `scheduled`,
+   `interval_hours`, and, after a run, `last_run` and `next_run`.
+3. Use `POST /reload/model_cost_map` for an immediate reload. Allow the other
+   worker to poll the database, then check the source revision and changed price
+   on **both** workers (`GET /public/litellm_model_cost_map`). One successful
+   response through a load balancer does not establish convergence.
+
+A failed fetch at startup uses the bundled catalog (`source: local` with a
+`fallback_reason`). Transient failures may recover through a background retry.
+A failed manual reload returns HTTP 502 and keeps the loaded prices. Confirm
+the active revision and price rather than assuming a failed reload used the
+bundle. Obtain separate approval for each change to a running gateway.
+
+### Roll back or refresh the bundle
+
+To roll back publication, set the repository variable
+`MODEL_CATALOG_PAUSE_PUBLISHING=true`, let any in-flight publication finish,
+then restore all three files from a known good publication in a **new commit**
+on the data branch. Checks and reports continue while publishing is paused.
+Reload and verify the restored blob on each worker before unpausing. Resume
+publishing only when a new check would not reintroduce the problem.
+
+To return a gateway to its bundle, cancel its schedule with
+`DELETE /schedule/model_cost_map_reload`, set `LITELLM_LOCAL_MODEL_COST_MAP=True`,
+remove the URL and restart the same image. Check for `source: local` and
+`is_env_forced: true`.
+
+Before an image release, refresh the fallback in a PR on `main` using one
+reviewed publication. Verify the SHA-256 against its source record and run the
+catalog and installed-image checks:
+
+```sh
+git fetch origin refs/heads/model-catalog:refs/remotes/origin/model-catalog
+publication=$(git rev-parse origin/model-catalog)
+git show "$publication:model_prices_and_context_window.json" > catalog/model_prices_and_context_window.json
+git show "$publication:source.json" > catalog/source.json
+python3 -m unittest discover -s tests/baseline -v
+python3 scripts/test_model_catalog_runtime.py "$IMAGE"  # built from this checkout
+```
+
+When importing a new upstream release, regenerate the bundle with
+`scripts/update_model_catalog.py`. Pass the catalog at the selected upstream
+commit with `--upstream` and `--revision`, and the last published catalog with
+`--previous`. This keeps the new release's fallback rules. `tests/baseline`
+fails while `catalog/` misses a release entry or carries different rules.
 
 ## Verified baseline
 
