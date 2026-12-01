@@ -3,6 +3,7 @@ ARG PYTHON_IMAGE=python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb
 ARG NODE_IMAGE=node:24.22.2-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
 ARG RUST_IMAGE=rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85ab0f263ef12f492d8476aa3a2e4e1e333f7d67fbdd923d00a506a516a
+ARG NATIVE_BASE=native-source
 FROM ${UV_IMAGE} AS uv
 FROM ${NODE_IMAGE} AS ui
 WORKDIR /ui
@@ -16,13 +17,23 @@ COPY scripts/collect_license_notices.mjs /build-tools/collect_license_notices.mj
 COPY runtime/licenses/ /build-tools/licenses/
 RUN node /build-tools/collect_license_notices.mjs --node-modules /ui/node_modules --node-license /usr/local/LICENSE --output /ui/out/third-party-notices --supplements /build-tools/licenses/supplements.json
 
-FROM ${RUST_IMAGE} AS native
+FROM ${RUST_IMAGE} AS native-source
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/litellm-rust
 COPY upstream/litellm/litellm-rust/ ./
+RUN cargo fetch --locked
+
+# Only catalog CI exports this stage. Remove the crate that embeds the temporary
+# map so Cargo rebuilds it and relinks its consumers regardless of file mtimes.
+FROM native-source AS native-deps
+RUN echo '{}' > /src/model_prices_and_context_window.json \
+    && cargo build --release --locked --offline -p litellm-python-bridge --features extension-module \
+    && cargo clean --release -p litellm-model-catalog \
+    && rm /src/model_prices_and_context_window.json
+
+FROM ${NATIVE_BASE} AS native
 # The model catalog crate embeds the price map from the parent directory.
 COPY catalog/model_prices_and_context_window.json /src/model_prices_and_context_window.json
-RUN cargo fetch --locked
 RUN cargo build --release --locked --offline -p litellm-python-bridge --features extension-module \
     && mkdir -p /out && cp target/release/lib_native.so /out/_native.abi3.so
 COPY scripts/collect_crate_notices.py /build-tools/collect_crate_notices.py

@@ -56,10 +56,21 @@ jobs:
             --previous "$RUNNER_TEMP/previous.json" --catalog "$RUNNER_TEMP/checked" \
             --report "$RUNNER_TEMP/checked/report.json" "${args[@]}" 2>"$RUNNER_TEMP/validation-error"
           cp "$RUNNER_TEMP/checked/model_prices_and_context_window.json" catalog/
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - name: Cache compiled Rust dependencies
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: native-deps
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=catalog-native-deps-amd64
+          cache-to: type=gha,scope=catalog-native-deps-amd64,mode=max,ignore-error=true
       - name: Build and test the candidate in the installed image
         id: image
         run: |
-          docker build --platform linux/amd64 --progress plain -t litellm-catalog:checked .
+          docker buildx build --platform linux/amd64 --progress plain --load \
+            --build-arg NATIVE_BASE=native-deps -t litellm-catalog:checked .
           docker run --rm --network none --entrypoint python \
             -e CHECKED_CATALOG_DIR=/checked -v "$RUNNER_TEMP/checked:/checked:ro" \
             -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
