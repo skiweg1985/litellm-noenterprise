@@ -56,7 +56,7 @@ test files.
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 | [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
-| [Unpriced model monitoring](#unpriced-model-monitoring)                                         | —             | [extensions.md](extensions.md#monitor-models-without-a-price)                 |
+| [Unpriced model monitoring](#unpriced-model-monitoring)                                         | #69           | [extensions.md](extensions.md#monitor-models-without-a-price)                 |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -350,7 +350,7 @@ prices are `null`, so saving a model could delete its prices.
 
 ## Unpriced model monitoring
 
-Spec #63.
+Introduced in #69 (spec #63).
 
 - New package `litellm/proxy/extensions/unpriced_models/`: the
   `/unpriced-models/prtg` route, the price check of router deployments, and the
