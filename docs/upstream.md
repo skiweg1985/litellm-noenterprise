@@ -193,8 +193,13 @@ stages. Do not replace the base with an upstream LiteLLM image.
 
 ### Get the image from CI
 
-A pull request run builds and tests the Linux AMD64 image and discards it. A run
-started by hand also uploads the image after every check has passed:
+A run builds the Linux AMD64 image once, uploads it as `untested-image`, and runs
+the test groups on it in parallel. The compiled native extension comes from the
+cache if none of its inputs changed. `Linux AMD64 baseline` passes only if every
+job passed.
+
+A run started by hand also uploads the image as `litellm-noenterprise-amd64`
+after every job has passed. Only this one is meant for production:
 
 ```sh
 gh workflow run baseline.yml --ref main
@@ -204,7 +209,9 @@ zstd -dc image/litellm-noenterprise-amd64.tar.zst | docker load
 ```
 
 The archive contains the image that was tested, tagged with the first 12
-characters of the commit. GitHub keeps it for 14 days. Anyone signed in to GitHub
+characters of the commit. GitHub keeps it for 14 days. `untested-image` is the
+same archive right after the build, for a test instance that does not wait for
+the tests. GitHub keeps it for one day. Anyone signed in to GitHub
 can download it, so the image must never contain credentials or deployment
 configuration.
 
