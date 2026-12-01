@@ -52,7 +52,7 @@ test files.
 | [Azure Realtime Translate](#azure-realtime-translate)                                           | #38, #40      | [extensions.md](extensions.md#translate-speech-with-azure-realtime-translate) |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
-| [Playground voice models](#playground-voice-models)                                             | open          | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
+| [Playground voice models](#playground-voice-models)                                             | #68           | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
