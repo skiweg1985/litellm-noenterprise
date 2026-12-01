@@ -338,6 +338,22 @@ prices are `null`, so saving a model could delete its prices.
   which the backport does not. Emptying a price field still removes the price,
   through `litellm_params`.
 
+## Extension route collisions
+
+Each proxy extension refuses to register, and the proxy does not start, when
+one of its paths is already taken. Since FastAPI 0.137, `app.routes` no longer
+contains the paths of included routers, so the checks did not see most of them.
+
+- New: `litellm/proxy/extensions/route_table.py` lists the paths and methods of
+  the application, including nested routers and prefixes.
+- Modified: `register()` in `chatgpt_subscriptions`, `gpt_live`, `nova_sonic`
+  and `realtime_translate` checks against this list.
+- GPT-Live still removes upstream's live-session handler only when it is
+  registered on the application itself. If an update moves it into a router
+  included before the extensions, the proxy refuses to start.
+- Not checked: routes of lazy features, which are added after the extensions.
+  A test ensures that they do not use the same paths.
+
 ## Planned removals
 
 - [#42](https://github.com/skiweg1985/litellm-noenterprise/issues/42):

@@ -14,6 +14,7 @@ import logging
 from fastapi import Depends, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 
+from ..route_table import occupied_paths
 from . import webrtc
 from .policy import (
     ATTACH_PATHS,
@@ -360,8 +361,7 @@ def register(app):
     ]
     for route in shared:
         app.router.routes.remove(route)
-    existing = {getattr(route, "path", None) for route in app.routes}
-    if existing.intersection(PATHS + ATTACH_PATHS):
+    if occupied_paths(app).intersection(PATHS + ATTACH_PATHS):
         raise RuntimeError("GPT-Live route already exists.")
 
     async def live_sessions(
