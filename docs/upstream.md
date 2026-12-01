@@ -276,8 +276,10 @@ LITELLM_LOCAL_MODEL_COST_MAP=False
 LITELLM_MODEL_COST_MAP_URL=https://raw.githubusercontent.com/skiweg1985/litellm-noenterprise/model-catalog/model_prices_and_context_window.json
 ```
 
-Use the installed `litellm` proxy with two workers (`--num_workers 2`) and a
-shared proxy database. With administrative access:
+Keep the deployment's normal worker count and shared proxy database. For a
+two-worker test instance, use `litellm --num_workers 2`. The installed-image
+test runs two separately addressable proxy processes so it can verify each
+worker directly. With administrative access:
 
 1. Read `GET /model/cost_map/source` on each worker. Expect `source: remote`,
    the configured URL and a `source_revision` matching the catalog's Git blob
@@ -286,9 +288,9 @@ shared proxy database. With administrative access:
 2. Set `POST /schedule/model_cost_map_reload?hours=6`. Read
    `GET /schedule/model_cost_map_reload/status` and check `scheduled`,
    `interval_hours`, and, after a run, `last_run` and `next_run`.
-3. Use `POST /reload/model_cost_map` for an immediate reload. Allow the other
-   worker to poll the database, then check the source revision and changed price
-   on **both** workers (`GET /public/litellm_model_cost_map`). One successful
+3. Use `POST /reload/model_cost_map` for an immediate reload. Allow time for
+   workers to poll the database, then check the source revision and changed
+   price on each worker (`GET /public/litellm_model_cost_map`). One successful
    response through a load balancer does not establish convergence.
 
 A failed fetch at startup uses the bundled catalog (`source: local` with a
@@ -324,8 +326,11 @@ python3 -m unittest discover -s tests/baseline -v
 python3 scripts/test_model_catalog_runtime.py "$IMAGE"  # built from this checkout
 ```
 
-Run the update after importing a new release as well. `tests/baseline` fails while
-`catalog/` misses an entry of the release or has different rules.
+When importing a new upstream release, regenerate the bundle with
+`scripts/update_model_catalog.py`. Pass the catalog at the selected upstream
+commit with `--upstream` and `--revision`, and the last published catalog with
+`--previous`. This keeps the new release's fallback rules. `tests/baseline`
+fails while `catalog/` misses a release entry or carries different rules.
 
 ## Verified baseline
 
