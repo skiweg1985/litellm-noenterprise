@@ -28,6 +28,8 @@ class CandidateCatalogTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(expected).hexdigest(), source['catalog_sha256'])
         installed = files('litellm').joinpath('model_prices_and_context_window_backup.json').read_bytes()
         self.assertTrue(installed == expected, 'installed catalog differs from checked bytes')
+        from litellm.rust_bridge import _native
+        self.assertTrue(_native.bundled_model_cost_map() == expected, 'native catalog differs from checked bytes')
         info = get_model_cost_map_source_info()
         self.assertEqual(info['source'], 'local')
         revision = hashlib.sha1(b'blob %d\0' % len(expected) + expected, usedforsecurity=False).hexdigest()
