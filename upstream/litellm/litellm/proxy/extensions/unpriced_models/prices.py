@@ -24,6 +24,7 @@ PRICED = "priced"
 PROVIDER_COST = "provider_cost"
 UNPRICED = "unpriced"
 INCOMPLETE = "incomplete"
+UNVERIFIED = "unverified"
 
 # Requests of these deployments never raise a warning.
 IGNORED = frozenset({SUBSCRIPTION, AUTO_ROUTER, BLOCKED, FREE})
@@ -61,6 +62,15 @@ SEPARATE_PRICES = frozenset(
 )
 SEPARATE_SUFFIXES = ("_flex", "_priority", "_balanced", "_ultrafast", "_batches", "_decisions")
 SETTABLE = frozenset(CustomPricingLiteLLMParams.model_fields)
+# No effect on the billed cost was found for these, so they are only information.
+# The same applies to refined prices of other units, such as per resolution.
+UNVERIFIED_FIELDS = frozenset(
+    {
+        "cache_creation_input_audio_token_cost",
+        "cache_read_input_audio_token_cost",
+        "cache_read_input_image_token_cost",
+    }
+)
 UNITS = ("second", "character", "pixel", "page", "credit", "query", "message", "video", "image")
 
 
@@ -192,7 +202,10 @@ def classify(deployment, name=None):
         if _free(mode, own):
             return finding(FREE)
         missing = _missing(mode, own, litellm.model_cost.get(identifier), catalog)
-        return finding(INCOMPLETE if missing else PRICED, missing)
+        verified = [f for f in missing if unit(f) == "token" and f not in UNVERIFIED_FIELDS]
+        if verified:
+            return finding(INCOMPLETE, verified)
+        return finding(UNVERIFIED if missing else PRICED, missing)
     if "*" in model or "*" in public:
         # The requested model decides about the price. Its requests are checked.
         return finding(WILDCARD)

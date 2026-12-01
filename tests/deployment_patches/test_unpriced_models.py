@@ -171,7 +171,23 @@ class DeploymentTests(Case):
 
         field = "output_cost_per_second_720p"
         with patch.dict(model_cost, {model: {"litellm_provider": "xai", "mode": "video_generation", "output_cost_per_second": 0.05, field: 0.07}}):
-            self.assertEqual(self.missing(deployment("video", model, output_cost_per_second=0.04)), {field})
+            found = deployment("video", model, output_cost_per_second=0.04)
+            channels, text = self.report(found)
+        self.assertEqual((channels["Incomplete Deployments"], channels["Unverified Deployments"]), (0, 1))
+        self.assertEqual(text, f"Info, effect unverified: video ({field})")
+
+    def test_fields_without_a_verified_effect_are_only_information(self):
+        from litellm import model_cost
+
+        field = "cache_read_input_audio_token_cost"
+        entry = {"litellm_provider": "openai", "mode": "chat", **TOKEN, field: 1e-6}
+        with patch.dict(model_cost, {"fixture-audio": entry}):
+            channels, text = self.report(deployment("audio", "openai/fixture-audio", **TOKEN))
+            self.assertEqual((channels["Incomplete Deployments"], channels["Unverified Deployments"]), (0, 1))
+            self.assertEqual(text, f"Info, effect unverified: audio ({field})")
+            model_cost["fixture-audio"] = {**entry, "input_cost_per_token_above_272k_tokens": 2e-6}
+            fields = self.missing(deployment("audio", "openai/fixture-audio", **TOKEN))
+        self.assertEqual(fields, {"input_cost_per_token_above_272k_tokens"})
 
     def test_embedding_models_need_no_output_price(self):
         self.assert_ok(
@@ -329,6 +345,20 @@ class ContractTests(Case):
             self.assertEqual(client.get(PATH, headers=headers).status_code, 503)
             self.assertEqual(client.get(PATH, headers={"X-Monitoring-Key": ""}).status_code, 503)
 
+    def test_without_a_key_nothing_is_read(self):
+        app, reads = FastAPI(), []
+        register(app, router_source=lambda: reads.append(1), request_source=requests.Requests(self.load))
+        with patch.dict(os.environ):
+            del os.environ[KEY]
+            for headers in ({}, {"X-Monitoring-Key": ""}, {"X-Monitoring-Key": "monitor-secret"}):
+                response = TestClient(app).get(PATH, headers=headers)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json(), {"detail": "Unpriced model monitoring is disabled."})
+            from litellm.proxy.proxy_server import app as proxy
+
+            self.assertEqual(TestClient(proxy).get(PATH).status_code, 503)
+        self.assertEqual((reads, self.queries), ([], 0))
+
     def test_the_subscription_monitoring_key_does_not_open_it(self):
         client = self.client(deployment("known", AZURE))
         with patch.dict(os.environ, {"CHATGPT_MONITORING_API_KEY": "other-secret"}):
@@ -338,6 +368,7 @@ class ContractTests(Case):
         expected = [
             "Unpriced Deployments",
             "Incomplete Deployments",
+            "Unverified Deployments",
             "Provider Cost Deployments",
             "Unpriced Requests 24h",
             "Requests Without Provider Cost 24h",
@@ -360,7 +391,10 @@ class ContractTests(Case):
 
     def test_message_length_is_limited(self):
         self.rows = [row(f"id-gone-{i}", group="model-" + "x" * 80 + str(i)) for i in range(200)]
-        _, text = self.report(*(deployment(f"unknown-{'y' * 60}-{i}", f"azure/fixture-{i}") for i in range(100)))
+        _, text = self.report(
+            *(deployment(f"unknown-{'y' * 60}-{i}", f"azure/fixture-{i}") for i in range(100)),
+            *(deployment(f"partly-{'z' * 60}-{i}", AZURE, **TOKEN) for i in range(50)),
+        )
         self.assertLess(len(text), 2000)
         self.assertRegex(text, r"\+\d+ more")
 

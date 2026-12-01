@@ -4,7 +4,7 @@ from . import prices
 
 LOOKUP = "prtg.standardlookups.boolean.statetrueok"
 # PRTG cuts a message after 2000 characters.
-SECTION_LENGTH = 450
+SECTION_LENGTH = 360
 NAME_LENGTH = 120
 
 
@@ -33,10 +33,12 @@ def render(findings, requests):
         found.sort(key=lambda finding: finding.name)
     unpriced = by_kind.get(prices.UNPRICED, [])
     incomplete = by_kind.get(prices.INCOMPLETE, [])
+    unverified = by_kind.get(prices.UNVERIFIED, [])
     provider_cost = by_kind.get(prices.PROVIDER_COST, [])
     channels = [
         ("Unpriced Deployments", len(unpriced)),
         ("Incomplete Deployments", len(incomplete)),
+        ("Unverified Deployments", len(unverified)),
         ("Provider Cost Deployments", len(provider_cost)),
     ]
     text = []
@@ -57,6 +59,8 @@ def render(findings, requests):
     else:
         # The request channels are left out, because 0 would look like a good result.
         text.append("Request check failed")
+    if unverified:
+        text.append("Info, effect unverified: " + listing(f"{_clean(f.name)} ({', '.join(f.missing)})" for f in unverified))
     result = [{"channel": name, "value": value, "unit": "Count"} for name, value in channels]
     result.append(
         {"channel": "Request Check", "value": int(requests is not None), "unit": "Custom", "valuelookup": LOOKUP}

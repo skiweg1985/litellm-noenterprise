@@ -344,13 +344,15 @@ format of the subscription monitoring. It only reads, and changes neither
 requests nor prices.
 
 The endpoint is disabled (503) unless `UNPRICED_MODELS_MONITORING_API_KEY` is
-set. Requests send it as `X-Monitoring-Key`. The key grants no other access, and
+set. Without it, the route reads neither the router nor the database. Requests
+send it as `X-Monitoring-Key`. The key grants no other access, and
 the subscription monitoring key does not work here.
 
 | Channel | Counts |
 | --- | --- |
 | Unpriced Deployments | Deployments without own prices and without a catalog price for their mode |
 | Incomplete Deployments | Deployments with own prices that lack fields LiteLLM does not complete |
+| Unverified Deployments | Informational: only fields are missing whose effect on the billed cost is not verified |
 | Provider Cost Deployments | Informational: billed only by the cost the provider reports |
 | Unpriced Requests 24h | Requests that consumed something and cost 0 USD |
 | Requests Without Provider Cost 24h | Requests to provider cost deployments for which the provider reported none, for example aborted streams |
@@ -374,6 +376,10 @@ How deployments are judged:
   prices, but only if the deployment has an input price. It does not complete output prices,
   272k surcharges, or the 12-hour cache write price, which is then billed at the
   base cache write price.
+- For token prices named as missing, an effect on the billed cost was measured
+  with 1.109.5. Audio and image cache prices showed none, and refined prices of
+  other units, such as per resolution, were not measured. Both are information
+  only.
 - Service tier, batch and tool prices do not count as missing. Prices per image,
   second, character or page do not require token prices.
 - OpenRouter deployments are billed by reported cost for chat, Responses,
