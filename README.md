@@ -29,7 +29,7 @@ subscription creation, naming, connection and retirement in the dashboard,
 model creation with fixed subscriptions, ordered reserves or distributed requests,
 optional bulk assignment with a review of each change,
 per-attempt subscription logs, observed usage by subscription and connection revision,
-quota monitoring, dashboard controls for subscription access and price-weighted fair use,
+quota monitoring, monitoring of models without a price, dashboard controls for subscription access and price-weighted fair use,
 personal subscription usage with allowances and reset times,
 provider compatibility fixes,
 parallel streamed tool-call handling, OpenRouter native image generation in the

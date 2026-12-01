@@ -21950,6 +21950,11 @@ register_realtime_translate(app)
 from litellm.proxy.extensions.nova_sonic.routes import register as register_nova_sonic
 
 register_nova_sonic(app)
+
+# Read-only monitoring of models without a price.
+from litellm.proxy.extensions.unpriced_models.routes import register as register_unpriced_models
+
+register_unpriced_models(app)
 app.include_router(agent_skills_discovery_router)
 # Eager: /models/{name}:method overlaps with the OpenAI /models endpoint.
 app.include_router(google_router)
