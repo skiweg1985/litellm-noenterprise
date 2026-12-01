@@ -134,6 +134,33 @@ describe("transformModelData", () => {
     expect(result.data[1].output_cost_per_second_tiers).toEqual([]);
   });
 
+  it("keeps input prices per second and audio token prices, and prefers litellm_params", () => {
+    const rawData = {
+      data: [
+        {
+          model_name: "live",
+          litellm_params: { model: "azure/live", input_cost_per_second: 0.002 },
+          model_info: { input_cost_per_second: 0.000833333333333 },
+        },
+        {
+          model_name: "realtime",
+          litellm_params: { model: "azure/realtime" },
+          model_info: { input_cost_per_audio_token: 0.000032, output_cost_per_audio_token: 0.000064 },
+        },
+        { model_name: "chat", litellm_params: { model: "azure/chat" }, model_info: {} },
+      ],
+    };
+
+    const { data } = transformModelData(rawData, mockGetProviderFromModel);
+
+    expect(data[0].input_cost_per_second).toBe(0.002);
+    expect(data[1].input_cost_per_second).toBeNull();
+    expect(data[1].input_cost_per_audio_token).toBe(0.000032);
+    expect(data[1].output_cost_per_audio_token).toBe(0.000064);
+    expect(data[2].input_cost_per_audio_token).toBeNull();
+    expect(data[2].output_cost_per_audio_token).toBeNull();
+  });
+
   it("prefers a per-second override from litellm_params over model_info", () => {
     const rawData = {
       data: [

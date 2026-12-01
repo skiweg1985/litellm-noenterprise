@@ -266,6 +266,27 @@ describe("AllModelsTable", () => {
     expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
   });
 
+  it("renders input prices per second as price per hour and audio token prices as rows", () => {
+    const { rerender } = render(
+      <AllModelsTable
+        {...baseProps}
+        data={[makeModel({ input_cost: null, output_cost: null, input_cost_per_second: 0.000566666666667 })]}
+      />,
+    );
+    expect(screen.getByText("$2.04/h")).toBeInTheDocument();
+
+    const audio = { input_cost_per_audio_token: 0.000003, output_cost_per_audio_token: 0.000012 };
+    rerender(
+      <AllModelsTable {...baseProps} data={[makeModel({ input_cost: "0.33", output_cost: "2.75", ...audio })]} />,
+    );
+    expect(screen.getByText("$0.33")).toBeInTheDocument();
+    expect(screen.getByText("$2.75")).toBeInTheDocument();
+    expect(screen.getByText("AUDIO IN")).toBeInTheDocument();
+    expect(screen.getByText("$3.00")).toBeInTheDocument();
+    expect(screen.getByText("AUDIO OUT")).toBeInTheDocument();
+    expect(screen.getByText("$12.00")).toBeInTheDocument();
+  });
+
   it("collapses extra access groups behind a +N more badge", () => {
     render(
       <AllModelsTable

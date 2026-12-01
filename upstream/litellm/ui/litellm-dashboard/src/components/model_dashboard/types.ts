@@ -34,7 +34,10 @@ export interface ModelData {
   litellm_model_name: string;
   input_cost: string | null;
   output_cost: string | null;
+  input_cost_per_second?: number | null;
   output_cost_per_second?: number | null;
+  input_cost_per_audio_token?: number | null;
+  output_cost_per_audio_token?: number | null;
   output_cost_per_second_tiers?: PerSecondCostTier[];
   max_tokens?: number;
   max_input_tokens?: number;

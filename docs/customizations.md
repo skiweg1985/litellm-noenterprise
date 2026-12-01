@@ -338,6 +338,23 @@ prices are `null`, so saving a model could delete its prices.
   which the backport does not. Emptying a price field still removes the price,
   through `litellm_params`.
 
+## Model prices in the dashboard
+
+The model table and the model page also show prices per second of input and
+prices per audio token. Upstream 1.109.5 shows only text token prices and
+prices per second of output, so speech models appeared to have no price.
+
+- `utils/modelPriceLines.ts` (new) decides which prices to show. A price per
+  second of input is shown per hour, with the exact rate in the tooltip and on
+  the model page. The table and the model page share it.
+- `modelDataTransformer.ts` and `components/model_dashboard/types.ts` pass the
+  three price fields on. A price in `litellm_params` takes precedence.
+- `ModelsTableColumns.tsx` (`CostsCell`) and `ModelPricingSummary.tsx` render
+  these lines. The tooltip of the costs column lists every price with its unit.
+
+This changes the display only. The edit form has no field for these prices, and
+the public model hub still shows text token prices only.
+
 ## Planned removals
 
 - [#42](https://github.com/skiweg1985/litellm-noenterprise/issues/42):
