@@ -573,6 +573,25 @@ describe("ModelInfoView", () => {
     expect(screen.queryByText(/\$0\.00\/1M tokens/)).not.toBeInTheDocument();
   });
 
+  it("shows the hourly price of a speech model billed by the second of input", async () => {
+    const speechModel = {
+      ...defaultModelData,
+      model_name: "gpt-live-1",
+      litellm_params: { model: "azure/gpt-live-1" },
+      model_info: {
+        ...defaultModelData.model_info,
+        input_cost_per_token: null,
+        output_cost_per_token: null,
+        input_cost_per_second: 0.000833333333333,
+      },
+    };
+    mockUseModelsInfo.mockReturnValue({ data: { data: [speechModel] }, isLoading: false, error: null });
+
+    render(<ModelInfoView {...DEFAULT_ADMIN_PROPS} />, { wrapper });
+
+    expect(await screen.findByText("Input: $3.00/h ($0.000833/s)")).toBeInTheDocument();
+  });
+
   it("should display edit settings button when user can edit model", async () => {
     render(<ModelInfoView {...DEFAULT_ADMIN_PROPS} />, { wrapper });
     await waitFor(() => {

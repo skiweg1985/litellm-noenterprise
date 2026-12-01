@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Switch } from "@/components/ui/switch";
 import { getDisplayModelName } from "@/components/view_model/model_name_display";
-import { copyToClipboard, formatPerSecondCost } from "@/utils/dataUtils";
+import { copyToClipboard } from "@/utils/dataUtils";
+import { modelPriceLines, type PriceLine } from "@/utils/modelPriceLines";
 
 export const MODEL_ID_COLUMN_ID = "model_info_id";
 export const MODEL_NAME_COLUMN_ID = "model_name";
@@ -206,24 +207,34 @@ function CostRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CostsCell({ model }: { model: ModelData }) {
-  const { input_cost: inputCost, output_cost: outputCost, output_cost_per_second: perSecond } = model;
-  const hasPerSecond = perSecond != null;
-  const showInput = inputCost != null && (!hasPerSecond || Number(inputCost) > 0);
-  const showOutput = outputCost != null && (!hasPerSecond || Number(outputCost) > 0);
+const COST_ROW_LABELS: Record<PriceLine["label"], string> = {
+  Input: "IN",
+  Output: "OUT",
+  "Audio input": "AUDIO IN",
+  "Audio output": "AUDIO OUT",
+};
 
-  if (!showInput && !showOutput && !hasPerSecond) {
+function CostsCell({ model }: { model: ModelData }) {
+  const lines = modelPriceLines(model);
+
+  if (lines.length === 0) {
     return <span className="text-sm text-muted-foreground">-</span>;
   }
 
   return (
     <CellTooltip
-      content={hasPerSecond ? "Cost per 1M tokens; /s is cost per second of output" : "Cost per 1M tokens"}
+      content={
+        <div className="flex flex-col gap-0.5">
+          {lines.map(({ detail }) => (
+            <span key={detail}>{detail}</span>
+          ))}
+        </div>
+      }
       trigger={
         <div className="flex flex-col gap-0.5 whitespace-nowrap">
-          {showInput && <CostRow label="IN" value={`$${inputCost}`} />}
-          {showOutput && <CostRow label="OUT" value={`$${outputCost}`} />}
-          {hasPerSecond && <CostRow label="OUT" value={formatPerSecondCost(perSecond)} />}
+          {lines.map(({ label, value, detail }) => (
+            <CostRow key={detail} label={COST_ROW_LABELS[label]} value={value} />
+          ))}
         </div>
       }
     />
