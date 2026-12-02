@@ -174,16 +174,8 @@ from litellm.litellm_core_utils.ptu_shares import (
     team_ptu_ceiling,
 )
 from litellm.litellm_core_utils.reasoning_effort_capability import (
-    CHAT_EFFORT_ENDPOINT,
-    RESPONSES_EFFORT_ENDPOINT,
-    EndpointReasoningEfforts,
-    advertised_endpoint_efforts,
-    declared_endpoint_efforts,
     deployment_is_catalog_mapped,
-    intersect_endpoint_efforts,
     intersect_supported_reasoning_efforts,
-    preferred_effort_endpoint,
-    requested_endpoint_effort,
     resolve_supported_reasoning_efforts,
 )
 from litellm.litellm_core_utils.request_timeout_resolver import (
@@ -9271,7 +9263,12 @@ class PythonCore(DeprecatedRouterMembers):
         # groups resolved via pattern routing (e.g. `openai/*` -> `openai/gpt-4.1-mini`).
         order_model_group: Final = get_pre_routing_selection(kwargs) or original_model_group
         all_deployments: Final = self._core_get_model_list(model_name=order_model_group, team_id=_request_team_id) or ()
-        order_values: Final = self._effort_compatible_orders(order_model_group, all_deployments, kwargs)
+        _order_set: Final[set] = {
+            litellm_utils.get_deployment_order(d)
+            for d in all_deployments
+            if litellm_utils.get_deployment_order(d) is not None
+        }
+        order_values: Final[list] = sorted(_order_set)
         if len(order_values) > 1 and not _skip_order_fallback:
             # Determine which order levels have already been tried
             current_target: Final = kwargs.get("_target_order")
@@ -10660,26 +10657,12 @@ class PythonCore(DeprecatedRouterMembers):
         request_team_id: Final[str | None] = (kwargs.get("metadata", {}) or {}).get("user_api_key_team_id")
         order_model_group: Final = get_pre_routing_selection(kwargs) or model_group
         all_deployments: Final = self._core_get_model_list(model_name=order_model_group, team_id=request_team_id) or ()
-        return self._effort_compatible_orders(order_model_group, all_deployments, kwargs)
-
-    def _effort_compatible_orders(
-        self, model: str, deployments: Sequence[DeploymentTypedDict], request: Mapping[str, object]
-    ) -> tuple[int, ...]:
-        endpoint: Final = self._reasoning_request_endpoint(
-            request, responses=request.get("input") is not None and request.get("messages") is None
-        )
-        effort: Final = requested_endpoint_effort(request, endpoint) if endpoint is not None else None
-        candidates: Final = (
-            self._effort_routable_deployments(deployments, model, request, endpoint, effort)
-            if endpoint is not None and effort is not None and not self._is_classifier_internal_call(request)
-            else deployments
-        )
         return tuple(
             sorted(
                 {
-                    order
-                    for deployment in candidates
-                    if (order := litellm_utils.get_deployment_order(deployment)) is not None
+                    litellm_utils.get_deployment_order(d)
+                    for d in all_deployments
+                    if litellm_utils.get_deployment_order(d) is not None
                 }
             )
         )
@@ -12821,12 +12804,10 @@ class PythonCore(DeprecatedRouterMembers):
         )
 
     def _core_get_configured_mode(self, model_name: str) -> "str | None":
-        """Return the discovery transport for a group or the deployment's configured mode."""
+        """Return the discovery mode of a routing group or a concrete deployment."""
         group: Final = self.discovery_model_group(model_name)
-        if group is not None and group.supported_reasoning_efforts_by_endpoint:
-            endpoint: Final = preferred_effort_endpoint(group.supported_reasoning_efforts_by_endpoint)
-            return "responses" if endpoint == RESPONSES_EFFORT_ENDPOINT else "chat"
-
+        if group is not None and group.mode is not None:
+            return group.mode
         deployment: Final = self._core_get_deployment_by_model_group_name(model_group_name=model_name)
         if deployment is None:
             return None
@@ -13302,7 +13283,7 @@ class PythonCore(DeprecatedRouterMembers):
         model_group: str,
         user_facing_model_group_name: str,
         team_id: str | None = None,
-        effort_ancestors: frozenset[str] = frozenset(),
+        visited: frozenset[str] = frozenset(),
     ) -> ModelGroupInfo | None:
         """
         For a given model group name, return the combined model info
@@ -13311,14 +13292,9 @@ class PythonCore(DeprecatedRouterMembers):
         - ModelGroupInfo if able to construct a model group
         - None if error constructing model group info
         """
-        if model_group in effort_ancestors:
+        if model_group in visited:
             return None
-
         model_group_info: ModelGroupInfo | None = None
-        effort_targets: Final[list[EndpointReasoningEfforts]] = []
-        complexity_targets: Final[list[ModelGroupInfo]] = []
-        complexity_only = True
-        ancestors: Final = effort_ancestors | {model_group}
 
         total_tpm: int | None = None
         total_rpm: int | None = None
@@ -13327,6 +13303,7 @@ class PythonCore(DeprecatedRouterMembers):
         configurable_clientside_auth_params: CONFIGURABLE_CLIENTSIDE_AUTH_PARAMS = None
         reasoning_efforts_initialized = False
         reasoning_efforts_unknown = False
+        complexity_rows: Final[list[DeploymentTypedDict]] = []
         serves_team_deployments: Final = team_id is not None and bool(
             self._team_deployments_named(team_id, model_group)
         )
@@ -13350,6 +13327,8 @@ class PythonCore(DeprecatedRouterMembers):
                 continue
             # model in model group found #
             litellm_params = LiteLLM_Params(**model["litellm_params"])
+            if self._is_complexity_router_deployment(litellm_params):
+                complexity_rows.append(model)
             # get configurable clientside auth params
             configurable_clientside_auth_params = litellm_params.configurable_clientside_auth_params
 
@@ -13517,17 +13496,18 @@ class PythonCore(DeprecatedRouterMembers):
                 if model_info.get("rpm", None) is not None and _deployment_rpm is None:
                     _deployment_rpm = model_info.get("rpm")
 
-            deployment_endpoints: Final = (
-                deployment_supported_endpoints(model_info.get("supported_endpoints"), model, llm_provider)
-                if team_may_use_deployment(_configured_model_info(model).get("team_id"), team_id)
-                else ()
-            )
             model_group_info.supported_endpoints = (
                 tuple(
                     dict.fromkeys(
                         (
                             *(model_group_info.supported_endpoints or ()),
-                            *deployment_endpoints,
+                            *(
+                                deployment_supported_endpoints(
+                                    model_info.get("supported_endpoints"), model, llm_provider
+                                )
+                                if team_may_use_deployment(_configured_model_info(model).get("team_id"), team_id)
+                                else ()
+                            ),
                         )
                     )
                 )
@@ -13539,22 +13519,6 @@ class PythonCore(DeprecatedRouterMembers):
             deployment_reasoning_efforts = resolve_supported_reasoning_efforts(
                 model_info, deployment_is_mapped=deployment_is_mapped
             )
-            if self._is_complexity_router_deployment(litellm_params):
-                targets: Final = self._complexity_effort_targets(model, team_id, ancestors)
-                complexity_targets.extend(target for target in targets if target is not None)
-                effort_targets.append(
-                    intersect_endpoint_efforts(
-                        [
-                            (target.supported_reasoning_efforts_by_endpoint or {}) if target is not None else {}
-                            for target in targets
-                        ]
-                    )
-                )
-            else:
-                complexity_only = False
-                effort_targets.append(
-                    advertised_endpoint_efforts(model_info, deployment_endpoints, deployment_reasoning_efforts)
-                )
             if deployment_reasoning_efforts is None:
                 reasoning_efforts_unknown = True
                 model_group_info.supported_reasoning_efforts = None
@@ -13588,23 +13552,6 @@ class PythonCore(DeprecatedRouterMembers):
                     total_otpm = 0
                 total_otpm += _deployment_otpm
         if model_group_info is not None:
-            endpoint_efforts: Final = intersect_endpoint_efforts(effort_targets)
-            model_group_info.supported_reasoning_efforts_by_endpoint = endpoint_efforts or None
-            if any(endpoint_efforts.values()):
-                model_group_info.supports_reasoning = True
-            if complexity_only and endpoint_efforts:
-                preferred: Final = preferred_effort_endpoint(endpoint_efforts)
-                model_group_info.mode = "responses" if preferred == RESPONSES_EFFORT_ENDPOINT else "chat"
-                model_group_info.supported_endpoints = tuple(endpoint_efforts)
-                model_group_info.supported_reasoning_efforts = endpoint_efforts.get(preferred)
-                # The compatibility catalog has one rate per direction. Use the
-                # highest known tier rates only when every tier has a price.
-                input_prices: Final = [target.input_cost_per_token for target in complexity_targets]
-                output_prices: Final = [target.output_cost_per_token for target in complexity_targets]
-                if input_prices and all(price is not None for price in input_prices):
-                    model_group_info.input_cost_per_token = max(price for price in input_prices if price is not None)
-                if output_prices and all(price is not None for price in output_prices):
-                    model_group_info.output_cost_per_token = max(price for price in output_prices if price is not None)
             ## UPDATE WITH TOTAL TPM/RPM FOR MODEL GROUP
             if total_tpm is not None:
                 model_group_info.tpm = total_tpm
@@ -13622,25 +13569,47 @@ class PythonCore(DeprecatedRouterMembers):
             if configurable_clientside_auth_params is not None:
                 model_group_info.configurable_clientside_auth_params = configurable_clientside_auth_params
 
+            if complexity_rows and len(complexity_rows) == len(model_list):
+                self._set_complexity_group_discovery(model_group_info, complexity_rows, team_id, visited | {model_group})
+
         return model_group_info
 
-    def _complexity_effort_targets(
-        self, deployment: DeploymentTypedDict, team_id: str | None, ancestors: frozenset[str]
-    ) -> tuple[ModelGroupInfo | None, ...]:
-        deployment_id: Final = (deployment.get("model_info") or {}).get("id")
-        # Inside a routing group the marker's name can be rewritten; its ID
-        # still identifies the registered strategy and its actual tier pools.
-        strategies = self._core_complexity_routers.get(deployment["model_name"]) or ()
-        if not strategies:
-            strategies = tuple(  # rebind-ok: group rows may have a rewritten name
-                tagged for entries in self._core_complexity_routers.values() for tagged in entries
-            )
-        return tuple(
-            self._core_get_model_group_info(target, team_id=team_id, effort_ancestors=ancestors)
-            for entry in strategies
-            if entry.deployment.model_info.id == deployment_id
-            for target in entry.strategy.routable_tier_models()
+    def _set_complexity_group_discovery(
+        self, group: ModelGroupInfo, rows: Sequence[DeploymentTypedDict], team_id: str | None, visited: frozenset[str]
+    ) -> None:
+        ids: Final = {(row.get("model_info") or {}).get("id") for row in rows}
+        names: Final = dict.fromkeys(
+            name
+            for entries in self._core_complexity_routers.values()
+            for entry in entries
+            if entry.deployment.model_info.id in ids
+            for name in entry.strategy.routable_tier_models()
         )
+        targets: Final[list[ModelGroupInfo]] = []
+        for name in names:
+            target: Final = self._core_get_model_group_info(name, team_id=team_id, visited=visited)
+            if target is None:
+                return
+            targets.append(target)
+        if not targets:
+            return
+
+        efforts = targets[0].supported_reasoning_efforts
+        for target in targets[1:]:
+            if efforts is None or target.supported_reasoning_efforts is None:
+                efforts = None
+                break
+            efforts = intersect_supported_reasoning_efforts(efforts, target.supported_reasoning_efforts)
+        group.supported_reasoning_efforts = efforts
+        group.supports_reasoning = any(target.supports_reasoning for target in targets)
+        if group.mode is None:
+            group.mode = "responses" if all(target.mode == "responses" for target in targets) else "chat"
+        input_rates: Final = [target.input_cost_per_token for target in targets]
+        output_rates: Final = [target.output_cost_per_token for target in targets]
+        if group.input_cost_per_token is None and all(rate is not None for rate in input_rates):
+            group.input_cost_per_token = max(rate for rate in input_rates if rate is not None)
+        if group.output_cost_per_token is None and all(rate is not None for rate in output_rates):
+            group.output_cost_per_token = max(rate for rate in output_rates if rate is not None)
 
     def _core_get_model_group_info(
         self,
@@ -13648,7 +13617,7 @@ class PythonCore(DeprecatedRouterMembers):
         *,
         include_hidden: bool = False,
         team_id: str | None = None,
-        effort_ancestors: frozenset[str] = frozenset(),
+        visited: frozenset[str] = frozenset(),
     ) -> ModelGroupInfo | None:
         """
         For a given model group name, return the combined model info
@@ -13674,15 +13643,12 @@ class PythonCore(DeprecatedRouterMembers):
                 model_group=_router_model_group,
                 user_facing_model_group_name=model_group,
                 team_id=team_id,
-                effort_ancestors=effort_ancestors,
+                visited=visited,
             )
 
         ## Check if actual model
         return self._set_model_group_info(
-            model_group=model_group,
-            user_facing_model_group_name=model_group,
-            team_id=team_id,
-            effort_ancestors=effort_ancestors,
+            model_group=model_group, user_facing_model_group_name=model_group, team_id=team_id, visited=visited
         )
 
     def discovery_model_group(self, name: str, *, team_id: str | None = None) -> ModelGroupInfo | None:
@@ -15324,89 +15290,6 @@ class PythonCore(DeprecatedRouterMembers):
         return cast(_RouteDeploymentsT, filtered_deployments)  # cast-ok: same list shape as the input candidates
 
     @staticmethod
-    def _reasoning_request_endpoint(
-        request: Mapping[str, object], *, chat: bool = False, responses: bool = False
-    ) -> str | None:
-        handler: Final = _routed_call_type.get()
-        if handler in ("aresponses", "responses", "_aresponses_websocket"):
-            return RESPONSES_EFFORT_ENDPOINT
-        if handler is not None and handler not in ("completion", "acompletion"):
-            return None
-        generic: Final = getattr(request.get("original_generic_function"), "__name__", None)
-        if generic in ("aresponses", "responses", "_aresponses_websocket") or responses:
-            return RESPONSES_EFFORT_ENDPOINT
-        if generic is None and (chat or request.get("messages") is not None):
-            return CHAT_EFFORT_ENDPOINT
-        return None
-
-    def _effort_routable_deployments(
-        self,
-        deployments: Sequence[DeploymentTypedDict],
-        model: str,
-        request: Mapping[str, object],
-        endpoint: str,
-        effort: str,
-    ) -> list[DeploymentTypedDict]:
-        strict_group: Final = (
-            self.get_routing_group(model) is not None
-            or get_pre_routing_selection(request) is not None
-            or _is_fallback_hop(request)
-        )
-        kept: Final[list[DeploymentTypedDict]] = []
-        for deployment in deployments:
-            configured: Final = _configured_model_info(deployment)
-            deployment_id: Final = configured.get("id")
-            model_name: Final = deployment["litellm_params"]["model"]
-            hydrated: Final = (
-                self._core_get_deployment_model_info(deployment_id, model_name)
-                if isinstance(deployment_id, str)
-                else None
-            )
-            transport: Final = (
-                CHAT_EFFORT_ENDPOINT
-                if endpoint == RESPONSES_EFFORT_ENDPOINT
-                and (request.get("use_chat_completions_api") or model_name.startswith("openai/chat_completions/"))
-                else endpoint
-            )
-            levels = declared_endpoint_efforts(configured, transport)
-            if levels is None:
-                levels = declared_endpoint_efforts(hydrated or {}, transport)
-            if levels is None and strict_group:
-                info: Final = {**(hydrated or {}), **{key: value for key, value in configured.items() if value is not None}}
-                levels = resolve_supported_reasoning_efforts(
-                    info, deployment_is_mapped=deployment_is_catalog_mapped(hydrated, configured)
-                )
-            if levels is None or effort in levels:
-                kept.append(deployment)
-        return kept
-
-    def _without_deployments_that_refuse_effort(
-        self,
-        deployments: _RouteDeploymentsT,
-        model: str,
-        request: Mapping[str, object],
-        *,
-        chat: bool,
-        responses: bool,
-    ) -> _RouteDeploymentsT:
-        endpoint: Final = self._reasoning_request_endpoint(request, chat=chat, responses=responses)
-        if endpoint is None or (effort := requested_endpoint_effort(request, endpoint)) is None:
-            return deployments
-        if self._is_classifier_internal_call(request):
-            return deployments
-        pinned: Final = isinstance(deployments, dict)
-        candidates: Final = cast(
-            Sequence[DeploymentTypedDict], [deployments] if pinned else deployments
-        )  # cast-ok: router candidates use the deployment shape
-        compatible: Final = self._effort_routable_deployments(candidates, model, request, endpoint, effort)
-        if candidates and not compatible:
-            raise litellm_exceptions.UnsupportedParamsError(
-                message=f"No deployment of model={model} supports reasoning effort '{effort}' on {endpoint}.",
-                model=model,
-            )
-        return cast(_RouteDeploymentsT, compatible[0] if pinned else compatible)  # cast-ok: preserve the input shape
-
-    @staticmethod
     def _decisions_deployment_refuses_media(
         deployment: DeploymentTypedDict, group: str, request_kwargs: Mapping[str, object], *, audio: bool, videos: bool
     ) -> bool:
@@ -16086,10 +15969,6 @@ class PythonCore(DeprecatedRouterMembers):
                 healthy_deployments,  # pyright: ignore[reportUnknownArgumentType]  # legacy selector type
                 model,
             )
-        )
-        healthy_deployments = self._without_deployments_that_refuse_effort(
-            healthy_deployments, model, request_kwargs, chat=messages is not None,
-            responses=input is not None and messages is None,
         )
 
         if isinstance(healthy_deployments, dict):
@@ -17383,10 +17262,6 @@ class PythonCore(DeprecatedRouterMembers):
                 healthy_deployments,  # pyright: ignore[reportUnknownArgumentType]  # legacy selector type
                 model,
             )
-        )
-        healthy_deployments = self._without_deployments_that_refuse_effort(
-            healthy_deployments, model, request_kwargs or {}, chat=messages is not None,
-            responses=input is not None and messages is None,
         )
         strategy, strategy_selector = self._get_routing_context(model, request_kwargs)
         routing_kwargs: Final = _ROUTING_KWARGS_ADAPTER.validate_python(request_kwargs)

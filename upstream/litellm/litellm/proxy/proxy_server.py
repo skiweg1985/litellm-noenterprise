@@ -17871,16 +17871,6 @@ def _model_info_json_response(data: Sequence[Mapping[str, object]] | Mapping[str
 
 
 def _client_group_model_info(group: ModelGroupInfo) -> dict[str, object]:
-    from litellm.litellm_core_utils.reasoning_effort_capability import (
-        RESPONSES_EFFORT_ENDPOINT,
-        preferred_effort_endpoint,
-    )
-
-    efforts: Final = group.supported_reasoning_efforts_by_endpoint or {}
-    endpoint: Final = preferred_effort_endpoint(efforts)
-    mode: Final = (
-        ("responses" if endpoint == RESPONSES_EFFORT_ENDPOINT else "chat") if efforts else group.mode
-    )
     info: Final = group.model_dump(
         include={
             "max_input_tokens",
@@ -17897,7 +17887,7 @@ def _client_group_model_info(group: ModelGroupInfo) -> dict[str, object]:
     return {
         "model_name": group.model_group,
         "litellm_params": {},
-        "model_info": {**info, "mode": mode, "reasoning_effort_levels": efforts.get(endpoint)},
+        "model_info": {**info, "mode": group.mode, "reasoning_effort_levels": group.supported_reasoning_efforts},
     }
 
 

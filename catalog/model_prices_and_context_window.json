@@ -111470,21 +111470,6 @@
         "mode": "chat",
         "output_cost_per_token": 1e-05,
         "output_cost_per_token_above_272k_tokens": 1.5e-05,
-        "reasoning_effort_levels_by_endpoint": {
-            "/v1/chat/completions": [
-                "low",
-                "medium",
-                "high",
-                "xhigh"
-            ],
-            "/v1/responses": [
-                "low",
-                "medium",
-                "high",
-                "xhigh",
-                "max"
-            ]
-        },
         "search_context_cost_per_query": {
             "search_context_size_high": 0.014,
             "search_context_size_low": 0.014,

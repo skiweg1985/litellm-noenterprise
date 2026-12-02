@@ -361,29 +361,21 @@ catalog of the imported release ([rules and update](upstream.md#model-catalog)).
 Files under `upstream/litellm` are unchanged. The image build replaces the
 packaged backup file and the copy embedded in the native extension.
 
-## Reasoning effort by API
+## Routing group discovery in OpenCode
 
-A deployment can set `model_info.reasoning_effort_levels_by_endpoint`, keyed by
-`/v1/chat/completions` and `/v1/responses`. Each list describes the exact levels
-accepted on that API. The bundled Azure GPT-6.2 Sol entry lists `max` for
-Responses. A deployment declaration takes precedence over the bundled entry.
+`/v1/model/info` publishes a metadata row for each visible routing group and
+complexity router. It maps the group's existing reasoning levels, token prices,
+and mode to the fields OpenCode reads. `/v1/models` uses that same group mode
+to select the API. Deployment management continues to use deployment rows.
 
-`router_python_core.py` checks the requested effort before selecting a priority
-and repeats the check during fallback. If every candidate rejects the level,
-the gateway returns HTTP 400. A deployment with unknown capabilities stays
-eligible. Existing deployments without an endpoint declaration retain the
-legacy metadata and request handling when addressed directly.
+For complexity routers, `router_python_core.py` intersects the reasoning
+levels of the configured tier targets and the default model. An unknown
+target leaves the levels unspecified. When every target has a token price,
+the listing shows the highest reported rate in each direction as an estimate.
 
-`/model_group/info` publishes `supported_reasoning_efforts_by_endpoint` from
-the common levels across the group's deployments. Complexity routers use the
-common levels across their tier pools and default model. A missing endpoint or
-`null` does not advertise any levels. An empty list means no common level.
-
-`proxy/proxy_server.py` projects these groups into `/v1/model/info` for
-discovery clients such as OpenCode. It shares the API selection with
-`/v1/models` so clients receive the levels for their chosen transport.
-Complexity router prices are estimates using the highest reported tier rate
-per direction. Actual charges depend on the selected deployment.
+To send Azure Sol requests upstream through Responses, set
+`model_info.mode: responses` on the Azure deployment. LiteLLM's existing
+bridge handles Chat Completions clients on that deployment.
 
 ## Playground voice models
 

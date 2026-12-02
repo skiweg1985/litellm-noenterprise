@@ -38,9 +38,6 @@ class CandidateCatalogTests(unittest.TestCase):
         model = litellm.get_model_info(AZURE)
         for field in ('input_cost_per_token', 'output_cost_per_token', 'mode'):
             self.assertEqual(model[field], entry[field])
-        endpoint_efforts = litellm.get_model_info('azure/gpt-6.2-sol')['reasoning_effort_levels_by_endpoint']
-        self.assertNotIn('max', endpoint_efforts['/v1/chat/completions'])
-        self.assertIn('max', endpoint_efforts['/v1/responses'])
 
 
 class ModelCatalogTests(unittest.TestCase):
