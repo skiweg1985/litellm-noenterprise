@@ -208,13 +208,12 @@ job's summary.
 gh workflow run baseline.yml --ref main
 ```
 
-Keep the GHCR package private. As the account that runs Docker Compose on the
-server, sign in once with your GitHub username and a classic personal access
-token with `read:packages` and access to the package. Enter the token at the
-password prompt. Use the reference from the summary in the pull command.
+The GHCR package is public, like the repository. The image is built from the
+public source and contains no credentials, certificates or deployment settings,
+so pulling needs no sign-in. Pull by digest, not by tag, so the server gets
+exactly the tested image.
 
 ```sh
-docker login ghcr.io
 docker pull ghcr.io/skiweg1985/litellm-noenterprise@sha256:DIGEST_FROM_SUMMARY
 ```
 
