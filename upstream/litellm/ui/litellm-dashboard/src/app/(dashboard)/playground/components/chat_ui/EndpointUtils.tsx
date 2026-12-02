@@ -8,6 +8,7 @@ import {
 
 const LIVE_ENDPOINT = "/v1/live/sessions";
 const REALTIME_ENDPOINT = "/v1/realtime";
+const TRANSLATIONS_ENDPOINT = "/v1/realtime/translations";
 
 // An Azure deployment without known endpoints may be GPT-Live under its own name.
 const mayBeLive = (model: ModelGroup): boolean =>
@@ -23,6 +24,20 @@ const isLiveOnly = (model: ModelGroup): boolean => {
   return mayBeLive(model) && /\bgpt-live-\d/.test(model.model_group);
 };
 
+// Realtime translation models are served on their own path only and refuse /v1/realtime and /v1/live/sessions.
+// Without known endpoints, the name is the only hint.
+const isTranslationOnly = (model: ModelGroup): boolean => {
+  const endpoints = model.supported_endpoints ?? [];
+  if (endpoints.length > 0) {
+    return (
+      endpoints.includes(TRANSLATIONS_ENDPOINT) &&
+      !endpoints.includes(REALTIME_ENDPOINT) &&
+      !endpoints.includes(LIVE_ENDPOINT)
+    );
+  }
+  return model.mode === ModelMode.REALTIME && /translat/i.test(model.model_group);
+};
+
 export const endpointTypeForModel = (model: ModelGroup): EndpointType => {
   if (isLiveOnly(model)) return EndpointType.LIVE;
   return model.mode ? getEndpointType(model.mode) : EndpointType.CHAT;
@@ -35,10 +50,14 @@ export const determineEndpointType = (selectedModel: string, modelInfo: ModelGro
 };
 
 export const isModelCompatibleWithEndpoint = (model: ModelGroup, endpointType: EndpointType): boolean => {
+  // Voice sessions need a model that speaks; models without a mode, such as routers, cannot serve them.
   if (endpointType === EndpointType.LIVE) {
-    return !model.mode || (model.supported_endpoints ?? []).includes(LIVE_ENDPOINT) || mayBeLive(model);
+    if (!model.mode || isTranslationOnly(model)) return false;
+    return (model.supported_endpoints ?? []).includes(LIVE_ENDPOINT) || mayBeLive(model);
   }
-  if (endpointType === EndpointType.REALTIME && isLiveOnly(model)) return false;
+  if (endpointType === EndpointType.REALTIME) {
+    if (!model.mode || isLiveOnly(model) || isTranslationOnly(model)) return false;
+  }
   return isModeCompatibleWithEndpoint(model.mode, endpointType);
 };
 
