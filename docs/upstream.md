@@ -267,6 +267,8 @@ used unless a deployment explicitly enables remote loading.
   rules change request behavior.
 - Invalid input, or a catalog with fewer than 95 percent of the previous entries,
   stops the run before any file is written.
+- Prices must be finite, non-negative numbers, including values inside tiers
+  and price maps. Off-peak schedule fields can contain text.
 
 ### Publish and monitor the catalog
 
