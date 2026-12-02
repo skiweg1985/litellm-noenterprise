@@ -46,6 +46,10 @@ from litellm.types.llms.openai import REASONING_EFFORT
 RequestedReasoningEffort: TypeAlias = str | Mapping[str, object] | None
 
 REASONING_EFFORT_ADVERTISEMENT_ORDER: Final[tuple[str, ...]] = get_args(REASONING_EFFORT)
+CHAT_EFFORT_ENDPOINT: Final = "/v1/chat/completions"
+RESPONSES_EFFORT_ENDPOINT: Final = "/v1/responses"
+REASONING_EFFORT_ENDPOINTS: Final = (CHAT_EFFORT_ENDPOINT, RESPONSES_EFFORT_ENDPOINT)
+EndpointReasoningEfforts: TypeAlias = dict[str, tuple[str, ...] | None]
 _EMPTY_ENTRY: Final[Mapping[str, object]] = MappingProxyType({})
 
 _EFFORT_FLAGS: Final = (
@@ -99,6 +103,65 @@ def _declared_levels(raw: object) -> tuple[str, ...] | None:
         return None
     declared: Final = frozenset(effort for effort in raw if isinstance(effort, str))
     return tuple(effort for effort in REASONING_EFFORT_ADVERTISEMENT_ORDER if effort in declared)
+
+
+def declared_endpoint_efforts(model_info: Mapping[str, object], endpoint: str) -> tuple[str, ...] | None:
+    declarations: Final = as_str_mapping(model_info.get("reasoning_effort_levels_by_endpoint"))
+    return _declared_levels(declarations.get(endpoint)) if declarations is not None else None
+
+
+def advertised_endpoint_efforts(
+    model_info: Mapping[str, object], endpoints: Sequence[str], legacy: tuple[str, ...] | None
+) -> EndpointReasoningEfforts:
+    if not endpoints:
+        mode: Final = model_info.get("mode")
+        if mode in ("chat", "completion"):
+            endpoints = (CHAT_EFFORT_ENDPOINT,)
+        elif mode == "responses":
+            endpoints = (RESPONSES_EFFORT_ENDPOINT,)
+    result: Final[EndpointReasoningEfforts] = {}
+    for endpoint in REASONING_EFFORT_ENDPOINTS:
+        declared: Final = declared_endpoint_efforts(model_info, endpoint)
+        if declared is not None:
+            result[endpoint] = declared
+        elif endpoint in endpoints:
+            result[endpoint] = legacy
+    return result
+
+
+def intersect_endpoint_efforts(candidates: Sequence[EndpointReasoningEfforts]) -> EndpointReasoningEfforts:
+    """Advertise a surface only when every possible target describes it."""
+    if not candidates:
+        return {}
+    result: Final[EndpointReasoningEfforts] = {}
+    for endpoint in REASONING_EFFORT_ENDPOINTS:
+        if all(endpoint in candidate for candidate in candidates):
+            efforts: tuple[str, ...] | None = candidates[0][endpoint]
+            for candidate in candidates[1:]:
+                other: Final = candidate[endpoint]
+                if efforts is None or other is None:
+                    efforts = None
+                    break
+                efforts = intersect_supported_reasoning_efforts(efforts, other)
+            result[endpoint] = efforts
+    return result
+
+
+def preferred_effort_endpoint(efforts: EndpointReasoningEfforts) -> str:
+    chat: Final = efforts.get(CHAT_EFFORT_ENDPOINT) or ()
+    responses: Final = efforts.get(RESPONSES_EFFORT_ENDPOINT) or ()
+    if RESPONSES_EFFORT_ENDPOINT in efforts and (CHAT_EFFORT_ENDPOINT not in efforts or set(responses) > set(chat)):
+        return RESPONSES_EFFORT_ENDPOINT
+    return CHAT_EFFORT_ENDPOINT
+
+
+def requested_endpoint_effort(request: Mapping[str, object], endpoint: str) -> str | None:
+    reasoning: Final = request.get("reasoning") if endpoint == RESPONSES_EFFORT_ENDPOINT else None
+    effort: Final = request.get("reasoning_effort")
+    requested: Final = _requested_level(as_str_mapping(reasoning)) or _requested_level(
+        effort if isinstance(effort, str) else as_str_mapping(effort)
+    )
+    return requested if requested in REASONING_EFFORT_ADVERTISEMENT_ORDER else None
 
 
 def declared_reasoning_efforts_for_model(model: str, custom_llm_provider: str) -> tuple[str, ...] | None:

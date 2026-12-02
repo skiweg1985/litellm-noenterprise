@@ -3122,6 +3122,12 @@ class ComplexityRouter(CustomLogger):
     def _tier_pools(self) -> dict[str, list[str]]:
         return {tier: (models if isinstance(models, list) else [models]) for tier, models in self.config.tiers.items()}
 
+    def routable_tier_models(self) -> tuple[str, ...]:
+        models: Final = dict.fromkeys(model for pool in self._tier_pools().values() for model in pool)
+        if self.config.default_model:
+            models[self.config.default_model] = None
+        return tuple(models)
+
     async def _pin_model_for_tier(
         self,
         tier: ComplexityTier | str,

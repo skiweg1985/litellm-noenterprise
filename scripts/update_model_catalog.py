@@ -106,6 +106,16 @@ def is_unusual(old, new):
     return False
 
 
+# Provider behavior verified on each API. Reapply the local declaration on
+# refresh until the upstream catalog supplies its own endpoint metadata.
+ENDPOINT_EFFORT_OVERRIDES = {
+    'azure/gpt-6.2-sol': {
+        '/v1/chat/completions': ['low', 'medium', 'high', 'xhigh'],
+        '/v1/responses': ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
+}
+
+
 def build(upstream, previous, release, allow_mass_change=False):
     for name, catalog in (('upstream', upstream), ('previous', previous), ('release', release)):
         validate(catalog, name)
@@ -128,6 +138,9 @@ def build(upstream, previous, release, allow_mass_change=False):
     for model, entry in previous.items():
         if model not in catalog and model != RULES_KEY:
             catalog[model] = entry
+    for model, endpoints in ENDPOINT_EFFORT_OVERRIDES.items():
+        if model in catalog and 'reasoning_effort_levels_by_endpoint' not in catalog[model]:
+            catalog[model] = {**catalog[model], 'reasoning_effort_levels_by_endpoint': endpoints}
     if RULES_KEY in release:
         catalog[RULES_KEY] = release[RULES_KEY]
     return catalog, report

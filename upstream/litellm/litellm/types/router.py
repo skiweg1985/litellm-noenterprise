@@ -292,6 +292,7 @@ def _whole_float_as_int(value: object) -> object:
 
 class ModelInfo(MirroredPricingParams):
     enforce_supported_endpoints: bool | None = None
+    reasoning_effort_levels_by_endpoint: dict[str, tuple[str, ...]] | None = None
     id: str | None  # Allow id to be optional on input, but it will always be present as a str in the model instance
     db_model: bool = False  # used for proxy - to separate models which are stored in the db vs. config.
     updated_at: datetime.datetime | None = None
@@ -1065,6 +1066,7 @@ class ModelGroupInfo(LiteLLMBaseModel):
     supports_function_calling: bool = Field(default=False)
     supports_fast_mode: bool = Field(default=False)
     supported_reasoning_efforts: tuple[str, ...] | None = Field(default=None)
+    supported_reasoning_efforts_by_endpoint: dict[str, tuple[str, ...] | None] | None = None
     supported_openai_params: list[str] | None = Field(default=[])
     configurable_clientside_auth_params: CONFIGURABLE_CLIENTSIDE_AUTH_PARAMS = None
     description: str | None = None
