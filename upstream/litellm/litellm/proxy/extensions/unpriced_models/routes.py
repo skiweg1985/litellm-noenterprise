@@ -6,6 +6,7 @@ import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 
+from ..route_table import occupied_paths
 from . import prices, requests
 from .prtg import render
 
@@ -32,8 +33,8 @@ def error(message):
 
 
 def register(app, router_source=current_router, request_source=None):
-    if getattr(app.state, "unpriced_models_registered", False):
-        raise RuntimeError("Unpriced model monitoring is already registered.")
+    if getattr(app.state, "unpriced_models_registered", False) or PATH in occupied_paths(app):
+        raise RuntimeError("Unpriced model monitoring route collision.")
     app.state.unpriced_models_registered = True
     recent = request_source or requests.Requests()
     api = APIRouter(dependencies=[Depends(require_key)], tags=["Unpriced model monitoring"])

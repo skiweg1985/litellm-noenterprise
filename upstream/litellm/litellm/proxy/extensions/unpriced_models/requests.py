@@ -60,14 +60,12 @@ WITH candidates AS MATERIALIZED (
 )
 SELECT COALESCE(model_id, '') AS model_id, COALESCE(model_group, '') AS model_group,
     jsonb_typeof(metadata #> '{{usage_object,cost}}') IS NOT DISTINCT FROM 'number' AS cost_reported,
-    COUNT(*)::int AS requests
+    COUNT(*) AS requests
 FROM candidates
 WHERE prompt_tokens > 0 OR completion_tokens > 0 OR total_tokens > 0
    OR call_type = ANY($3::text[])
    OR {" OR ".join(map(_positive, QUANTITIES))}
 GROUP BY 1, 2, 3
-ORDER BY requests DESC, 1, 2, 3
-LIMIT 1000
 """
 
 

@@ -14,6 +14,7 @@ from litellm.proxy.extensions.chatgpt_subscriptions import routes as chatgpt
 from litellm.proxy.extensions.gpt_live import routes as gpt_live
 from litellm.proxy.extensions.nova_sonic import routes as nova_sonic
 from litellm.proxy.extensions.realtime_translate import routes as realtime_translate
+from litellm.proxy.extensions.unpriced_models import routes as unpriced_models
 
 
 def register_chatgpt(app):
@@ -25,6 +26,7 @@ EXTENSIONS = {
     "gpt_live": (gpt_live.register, gpt_live.PATHS + gpt_live.ATTACH_PATHS),
     "nova_sonic": (nova_sonic.register, nova_sonic.PATHS),
     "realtime_translate": (realtime_translate.register, realtime_translate.PATHS),
+    "unpriced_models": (unpriced_models.register, (unpriced_models.PATH,)),
 }
 
 
@@ -220,12 +222,14 @@ class ProxyTests(unittest.TestCase):
         from litellm.proxy.proxy_server import app
 
         self.assertTrue(app.state.chatgpt_subscriptions_registered)
-        sockets = [path for path, methods in route_table.registered_routes(app) if not methods]
+        registered = route_table.registered_routes(app)
+        sockets = [path for path, methods in registered if not methods]
         for name in ("gpt_live", "nova_sonic", "realtime_translate"):
             for path in EXTENSIONS[name][1]:
                 self.assertEqual(1, sockets.count(path), path)
-        for path in chatgpt.PATHS:
-            self.assertIn(path, route_table.occupied_paths(app))
+        paths = [path for path, _ in registered]
+        self.assertLessEqual(set(chatgpt.PATHS), set(paths))
+        self.assertEqual(1, paths.count(unpriced_models.PATH), unpriced_models.PATH)
 
     def test_extensions_serve_their_paths(self):
         from litellm.proxy.proxy_server import app
