@@ -60,6 +60,8 @@ The smoke check starts isolated local containers, sends a proxy request to a
 controlled upstream service, and checks the rebuilt personal connection page.
 It requires no live provider credentials.
 
+See [how to pull a tested image by digest from GHCR](docs/upstream.md#pull-from-ghcr).
+
 See [source provenance, build limitations, and updates](docs/upstream.md) and
 [existing MCP capabilities](docs/upstream-capabilities.md).
 [Changes from upstream](docs/customizations.md) lists every deviation from

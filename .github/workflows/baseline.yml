@@ -53,6 +53,9 @@ jobs:
     name: Build and audit
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      archive_sha: ${{ steps.save-image.outputs.archive_sha }}
+      image_id: ${{ steps.save-image.outputs.image_id }}
     steps:
       - name: Check out the project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +95,7 @@ jobs:
             -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
             "$IMAGE" /tests/test_model_catalog.py -v CandidateCatalogTests
       - name: Save the image for the test jobs
+        id: save-image
         if: github.event_name != 'push'
         shell: bash
         run: |
@@ -102,6 +106,10 @@ jobs:
           cd image
           sha256sum litellm-noenterprise-amd64.tar.zst > SHA256SUMS
           echo "$tag" > IMAGE_TAG
+          read -r archive_sha _ < SHA256SUMS
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          echo "archive_sha=$archive_sha" >> "$GITHUB_OUTPUT"
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
           cat SHA256SUMS IMAGE_TAG | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload the image that is not tested yet
         if: github.event_name != 'push'
@@ -195,11 +203,17 @@ jobs:
           path: ${{ runner.temp }}/image
       - name: Load the image
         shell: bash
+        env:
+          EXPECTED_ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image_id }}
         run: |
           cd "$RUNNER_TEMP/image"
-          sha256sum -c SHA256SUMS
+          printf '%s  %s\n' "$EXPECTED_ARCHIVE_SHA" litellm-noenterprise-amd64.tar.zst | sha256sum -c -
           zstd -dc litellm-noenterprise-amd64.tar.zst | docker load
-          docker tag "$(cat IMAGE_TAG)" "$IMAGE"
+          tag="litellm-noenterprise:${GITHUB_SHA::12}"
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          test "$image_id" = "$EXPECTED_IMAGE_ID"
+          docker tag "$tag" "$IMAGE"
           rm litellm-noenterprise-amd64.tar.zst
       - name: Install pinned browser test dependencies
         if: matrix.browser
@@ -260,3 +274,47 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+
+  publish-ghcr:
+    name: Publish tested image to GHCR
+    needs: [build, baseline-amd64]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'skiweg1985/litellm-noenterprise'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - name: Download the tested image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: litellm-noenterprise-amd64
+          path: ${{ runner.temp }}/image
+      - name: Verify the tested archive and image ID
+        shell: bash
+        env:
+          EXPECTED_ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          cd "$RUNNER_TEMP/image"
+          printf '%s  %s\n' "$EXPECTED_ARCHIVE_SHA" litellm-noenterprise-amd64.tar.zst | sha256sum -c -
+          zstd -dc litellm-noenterprise-amd64.tar.zst | docker load
+          tag="litellm-noenterprise:${GITHUB_SHA::12}"
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          test "$image_id" = "$EXPECTED_IMAGE_ID"
+      - name: Push to GHCR and record the digest
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          revision="${GITHUB_SHA::12}"
+          package="ghcr.io/$GITHUB_REPOSITORY"
+          target="$package:$revision"
+          docker tag "litellm-noenterprise:$revision" "$target"
+          docker push "$target" | tee "$RUNNER_TEMP/ghcr-push.log"
+          digest=$(awk -v tag="$revision:" '$1 == tag && $2 == "digest:" { print $3 }' "$RUNNER_TEMP/ghcr-push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf "### GHCR image\n\n- Tag: \`%s\`\n- Pull by digest: \`%s\`\n" \
+            "$target" "$package@$digest" >> "$GITHUB_STEP_SUMMARY"

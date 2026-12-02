@@ -109,6 +109,45 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(upstream=str(upstream)[:60]):
                 self.run_update(upstream, previous, expect=2)
 
+    def test_rejects_invalid_nested_prices(self):
+        cases = (
+            (model(tiered_pricing=[{'range': [0, 1000], 'input_cost_per_token': '1e-6'}]),
+             'tiered_pricing[0].input_cost_per_token'),
+            (model(search_context_cost_per_query={'search_context_size_low': True}),
+             'search_context_cost_per_query.search_context_size_low'),
+            (model(input_cost_per_token_above_272k_tokens={'rates': [-1]}),
+             'input_cost_per_token_above_272k_tokens.rates[0]'),
+            (model(output_cost_per_video_clip={'5s': {'720p': None}}),
+             'output_cost_per_video_clip.5s.720p'),
+            (model(off_peak_pricing={'windows': [{'input_cost_per_token': 'free'}]}),
+             'off_peak_pricing.windows[0].input_cost_per_token'),
+        )
+        for entry, path in cases:
+            with self.subTest(path=path):
+                message, _ = self.run_update({'a': entry}, {'a': model()}, expect=2)
+                self.assertIn(path, message)
+                self.assertFalse((self.root / 'catalog/source.json').exists())
+                self.assertFalse((self.root / 'report.json').exists())
+
+    def test_rejects_nested_non_finite_numbers(self):
+        for number, message in (('NaN', 'NaN is not allowed'), ('1e9999', 'search_context_size_low')):
+            with self.subTest(number=number):
+                upstream = ('{"a": {"litellm_provider": "azure", "search_context_cost_per_query": '
+                            '{"search_context_size_low": ' + number + '}}}')
+                error, _ = self.run_update(upstream, {'a': model()}, expect=2)
+                self.assertIn(message, error)
+
+    def test_preserves_off_peak_schedule_and_prices(self):
+        entry = model(off_peak_pricing={
+            'hours_utc': '13:00-14:00',
+            'weekday_timezone': 'Asia/Shanghai',
+            'windows': [{'hours_utc': ['00:00-01:00'], 'weekdays': ['Saturday', 7]}],
+            'input_cost_per_token': 0,
+            'output_cost_per_token': 1e-6,
+        })
+        catalog, _ = self.run_update({'a': entry}, {'a': model()})
+        self.assertEqual(catalog['a'], entry)
+
     def test_same_input_gives_the_same_bytes_and_is_stable(self):
         upstream = {'b': model(input_cost_per_token=5e-6), 'a': model(note='ü')}
         previous = {'a': model(), 'b': model(input_cost_per_token=3e-6), 'gone': model()}

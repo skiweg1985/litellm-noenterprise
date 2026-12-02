@@ -442,7 +442,8 @@ Introduced in #69 (spec #63).
 
 - New package `litellm/proxy/extensions/unpriced_models/`: the
   `/unpriced-models/prtg` route, the price check of router deployments, and the
-  query for recent requests with 0 USD.
+  query for recent requests with 0 USD. Registration checks for route
+  collisions, and the query returns counts for every matching group.
 - Hook: `proxy/proxy_server.py` (registration).
 - The check reads what the router completes from the entry it registers in
   `litellm.model_cost` under the deployment ID. The modes in which LiteLLM bills

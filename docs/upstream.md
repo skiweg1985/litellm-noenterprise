@@ -101,12 +101,11 @@ python3 scripts/audit_image.py litellm-noenterprise:1.109.5
 python3 scripts/smoke_image.py litellm-noenterprise:1.109.5
 ```
 
-The [baseline PR workflow](../.github/workflows/baseline.yml) runs these checks
-on a native Linux AMD64 runner with complete project history. It builds locally
-on the runner and does not publish an image or deploy anything. Its job result
-is the AMD64 validation evidence; the ARM64 results below do not establish AMD64
-compatibility by themselves. No provider credentials or repository secrets are
-needed.
+The [baseline workflow](../.github/workflows/baseline.yml) runs these checks on
+native Linux AMD64 runners with complete project history. Pull requests build
+and test the image. A manual run on `main` can also publish the tested image
+to GHCR. Use the `Linux AMD64 baseline` result as the AMD64 validation evidence.
+No provider credentials or repository secrets are needed.
 
 The image uses digest-pinned Python, Node, and uv images, a hash-locked Python
 dependency set, and the upstream npm lock. The dashboard is built from source
@@ -198,11 +197,38 @@ the test groups on it in parallel. The compiled native extension comes from the
 cache if none of its inputs changed. `Linux AMD64 baseline` passes only if every
 job passed.
 
-A run started by hand also uploads the image as `litellm-noenterprise-amd64`
-after every job has passed. Only this one is meant for production:
+#### Pull from GHCR
+
+Start the **Baseline image** workflow on `main`. After **Linux AMD64 baseline**
+passes, **Publish tested image to GHCR** pushes the same image, tagged with the
+first 12 characters of the commit. Copy the full `@sha256:` reference from that
+job's summary.
 
 ```sh
 gh workflow run baseline.yml --ref main
+```
+
+The GHCR package is public, like the repository. The image is built from the
+public source and contains no credentials, certificates or deployment settings,
+so pulling needs no sign-in. Pull by digest, not by tag, so the server gets
+exactly the tested image.
+
+```sh
+docker pull ghcr.io/skiweg1985/litellm-noenterprise@sha256:DIGEST_FROM_SUMMARY
+```
+
+Change only the service's `image:` line in the Compose override to the same
+reference, then apply the existing Compose configuration.
+
+```yaml
+image: ghcr.io/skiweg1985/litellm-noenterprise@sha256:DIGEST_FROM_SUMMARY
+```
+
+#### Download the artifact
+
+Manual runs also upload the tested image as `litellm-noenterprise-amd64`.
+
+```sh
 gh run download <run-id> -n litellm-noenterprise-amd64 -D image
 (cd image && sha256sum -c SHA256SUMS)
 zstd -dc image/litellm-noenterprise-amd64.tar.zst | docker load
@@ -240,6 +266,8 @@ used unless a deployment explicitly enables remote loading.
   rules change request behavior.
 - Invalid input, or a catalog with fewer than 95 percent of the previous entries,
   stops the run before any file is written.
+- Prices must be finite, non-negative numbers, including values inside tiers
+  and price maps. Off-peak schedule fields can contain text.
 
 ### Publish and monitor the catalog
 

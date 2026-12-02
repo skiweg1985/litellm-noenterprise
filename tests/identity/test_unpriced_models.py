@@ -195,7 +195,7 @@ class UnpricedModelTests(unittest.TestCase):
         self.assertNotIn("provider:8092", text)
 
     def test_2_row_criteria(self):
-        """Rows as the proxy records them, one per criterion, for deployments that no longer exist."""
+        """Check each spend-log criterion and the full count across many deployments."""
         from litellm.proxy._types import hash_token
 
         async def clear(db):
@@ -239,10 +239,32 @@ class UnpricedModelTests(unittest.TestCase):
             "no-usage": {"metadata": {"usage_object": {"seconds": "text", "output_image_count": None}}},
         }
         self.seed(*({"model_group": name, **gone, **row} for name, row in {**counted, **ignored}.items()))
+
+        # Each deleted deployment makes a separate SQL group, but all share one sensor label.
+        deployments = 1100
+
+        async def seed_volume(db):
+            await db.execute_raw(
+                """
+                INSERT INTO "LiteLLM_SpendLogs"
+                    (request_id, model_id, model_group, status, call_type, prompt_tokens,
+                     "startTime", "endTime", updated_at)
+                SELECT concat('volume-', model.n, '-', request.n), concat('deleted-', model.n),
+                       'volume', 'success', 'acompletion', 1,
+                       now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
+                FROM generate_series(1, $1::integer) AS model(n)
+                CROSS JOIN generate_series(1, 2) AS request(n)
+                """,
+                deployments,
+            )
+
+        asyncio.run(database(seed_volume))
         channels, text = self.fresh()
+        self.assertEqual(channels["Unpriced Requests 24h"], len(counted) + 2 * deployments)
         found = self.section(text, "Requests with 0 USD")
-        self.assertEqual(found, {f"{name} (deleted deployment)": "1" for name in counted}, text)
-        self.assertEqual(channels["Unpriced Requests 24h"], len(counted))
+        expected = {f"{name} (deleted deployment)": "1" for name in counted}
+        expected["volume (deleted deployment)"] = str(2 * deployments)
+        self.assertEqual(found, expected, text)
 
     def test_3_a_blocked_table_fails_only_the_request_check(self):
         time.sleep(62)

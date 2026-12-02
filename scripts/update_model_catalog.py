@@ -51,24 +51,43 @@ def is_price_key(key):
     return 'cost' in key or 'pricing' in key
 
 
-def prices(entry):
-    """Every price of an entry, with the path to it as key."""
-    found = {}
-
+def price_leaves(entry):
     def walk(value, path):
         if isinstance(value, dict):
             for key, item in value.items():
-                walk(item, f'{path}.{key}')
+                yield from walk(item, (*path, key))
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                walk(item, f'{path}[{index}]')
-        elif value is not None:
-            found[path] = value
+                yield from walk(item, (*path, index))
+        else:
+            yield path, value
 
     for key, value in entry.items():
-        if is_price_key(key):
-            walk(value, key)
-    return found
+        if is_price_key(key) and value is not None:
+            yield from walk(value, (key,))
+
+
+def prices(entry):
+    """Every price of an entry, with the path to it as key."""
+    return dict(price_leaves(entry))
+
+
+def is_off_peak_schedule(path):
+    # These fields can carry text alongside the numeric rates.
+    match path:
+        case ('off_peak_pricing', 'weekday_timezone' | 'hours_utc'):
+            return True
+        case ('off_peak_pricing', 'hours_utc', int()):
+            return True
+        case ('off_peak_pricing', 'windows', int(), 'hours_utc'):
+            return True
+        case ('off_peak_pricing', 'windows', int(), 'hours_utc' | 'weekdays', int()):
+            return True
+    return False
+
+
+def format_price_path(path):
+    return path[0] + ''.join(f'[{part}]' if isinstance(part, int) else f'.{part}' for part in path[1:])
 
 
 def is_number(value):
@@ -83,13 +102,12 @@ def validate(catalog, name):
             continue
         if not isinstance(entry.get('litellm_provider'), str) or not entry['litellm_provider']:
             raise CatalogError(f'{name}: {model} has no provider')
-        for path, value in prices(entry).items():
+        for path, value in price_leaves(entry):
             if is_number(value):
-                if not math.isfinite(value) or value < 0:
-                    raise CatalogError(f'{name}: {model} has an invalid price in {path}')
-            # Nested price objects also carry text, such as off-peak times.
-            elif '.' not in path and '[' not in path:
-                raise CatalogError(f'{name}: {model} has a non-numeric price in {path}')
+                if value < 0 or (isinstance(value, float) and not math.isfinite(value)):
+                    raise CatalogError(f'{name}: {model} has an invalid price in {format_price_path(path)}')
+            elif not (isinstance(value, str) and is_off_peak_schedule(path)):
+                raise CatalogError(f'{name}: {model} has a non-numeric price in {format_price_path(path)}')
 
 
 def is_unusual(old, new):
