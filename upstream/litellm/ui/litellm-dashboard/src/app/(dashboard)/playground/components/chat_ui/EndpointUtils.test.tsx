@@ -209,11 +209,18 @@ describe("isModelCompatibleWithEndpoint / filterModelsForEndpoint", () => {
     vi.mocked(getEndpointType).mockImplementation(actual.getEndpointType);
   });
 
-  it("keeps models with no mode for every endpoint", () => {
+  it("keeps models with no mode for text and media endpoints", () => {
     const model: ModelGroup = { model_group: "custom-proxy-model" };
     expect(isModelCompatibleWithEndpoint(model, EndpointType.CHAT)).toBe(true);
-    expect(isModelCompatibleWithEndpoint(model, EndpointType.REALTIME)).toBe(true);
+    expect(isModelCompatibleWithEndpoint(model, EndpointType.RESPONSES)).toBe(true);
     expect(isModelCompatibleWithEndpoint(model, EndpointType.SPEECH)).toBe(true);
+  });
+
+  it("hides models with no mode, such as the auto router, from voice endpoints", () => {
+    const auto: ModelGroup = { model_group: "auto", providers: ["auto_router"] };
+    expect(isModelCompatibleWithEndpoint(auto, EndpointType.CHAT)).toBe(true);
+    expect(isModelCompatibleWithEndpoint(auto, EndpointType.REALTIME)).toBe(false);
+    expect(isModelCompatibleWithEndpoint(auto, EndpointType.LIVE)).toBe(false);
   });
 
   it("keeps chat models for responses, anthropic messages, and interactions", () => {
@@ -240,7 +247,6 @@ describe("isModelCompatibleWithEndpoint / filterModelsForEndpoint", () => {
 
     expect(filterModelsForEndpoint(models, EndpointType.REALTIME).map((m) => m.model_group)).toEqual([
       "gpt-realtime",
-      "no-mode",
     ]);
   });
 
@@ -309,5 +315,46 @@ describe("GPT-Live models", () => {
 
   it("does not offer them on the Realtime endpoint, which refuses them", () => {
     expect(filterModelsForEndpoint(models, EndpointType.REALTIME)).toEqual([realtime, nova, unknown]);
+  });
+});
+
+describe("Realtime translation models", () => {
+  const translate: ModelGroup = {
+    model_group: "live-translate",
+    mode: "realtime",
+    providers: ["azure"],
+    supported_endpoints: ["/v1/realtime/translations"],
+  };
+  const unpricedTranslate: ModelGroup = { model_group: "azure-live-translate", mode: "realtime", providers: ["azure"] };
+  const live: ModelGroup = {
+    model_group: "voice",
+    mode: "realtime",
+    providers: ["azure"],
+    supported_endpoints: ["/v1/live/sessions"],
+  };
+  const realtime: ModelGroup = {
+    model_group: "gpt-realtime-2.1",
+    mode: "realtime",
+    providers: ["azure"],
+    supported_endpoints: ["/v1/realtime"],
+  };
+  const unpricedLive: ModelGroup = { model_group: "gpt-live-1", mode: "realtime", providers: ["azure"] };
+  const unknown: ModelGroup = { model_group: "own-name", mode: "realtime", providers: ["azure"] };
+  const nova: ModelGroup = { model_group: "nova-sonic-2.5", mode: "realtime", providers: ["bedrock"] };
+  const models = [translate, unpricedTranslate, live, realtime, unpricedLive, unknown, nova];
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("@/components/chat_ui/mode_endpoint_mapping")>(
+      "@/components/chat_ui/mode_endpoint_mapping",
+    );
+    vi.mocked(getEndpointType).mockImplementation(actual.getEndpointType);
+  });
+
+  it("does not offer them on the Realtime endpoint", () => {
+    expect(filterModelsForEndpoint(models, EndpointType.REALTIME)).toEqual([realtime, unknown, nova]);
+  });
+
+  it("does not offer them on the Live endpoint", () => {
+    expect(filterModelsForEndpoint(models, EndpointType.LIVE)).toEqual([live, unpricedLive, unknown]);
   });
 });

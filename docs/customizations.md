@@ -53,7 +53,7 @@ test files.
 | [Model prices in the dashboard](#model-prices-in-the-dashboard)                                 | #66           | —                                                                             |
 | [Nova Sonic voice sessions on Bedrock](#nova-sonic-on-bedrock)                                  | #45           | [extensions.md](extensions.md#talk-to-nova-sonic-on-bedrock)                  |
 | [Model catalog](#model-catalog)                                                                 | #64           | [upstream.md](upstream.md#model-catalog)                                      |
-| [Playground voice models](#playground-voice-models)                                             | #68           | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
+| [Playground voice models](#playground-voice-models)                                             | #68, #79, #80 | [extensions.md](extensions.md#try-gpt-live-in-the-playground)                 |
 | [Dashboard fixes](#dashboard-fixes)                                                             | #41           | —                                                                             |
 | [Startup banner](#startup-banner)                                                               | #55           | —                                                                             |
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
@@ -377,6 +377,10 @@ is unchanged.
   `chat/endpointCapabilities.ts`, `chat/dispatchRequest.ts`,
   `chat/Composer.tsx` and `chat/PlaygroundChat.tsx`. `llm_calls/fetch_models.tsx`
   keeps the `supported_endpoints` that `/model_group/info` reports.
+- `chat_ui/EndpointUtils.tsx` (#79, #80): `/v1/realtime` and
+  `/v1/live/sessions` hide models without a mode, such as the auto router, and
+  realtime translation models, which are served only on
+  `/v1/realtime/translations`. Text endpoints still list models without a mode.
 - `chat_ui/RealtimePlayground.tsx`: documented Realtime voices (without the
   speech-only `fable`, `nova` and `onyx`), the reason of a closed connection,
   and for Bedrock models Amazon's voices, `input_sample_rate_hertz`, silence

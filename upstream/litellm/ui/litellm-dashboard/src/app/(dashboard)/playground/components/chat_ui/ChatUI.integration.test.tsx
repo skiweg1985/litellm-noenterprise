@@ -255,7 +255,7 @@ describe("ChatUI", () => {
 
     await waitFor(() => {
       expect(screen.getAllByText("RealtimeModel").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("NoModeModel").length).toBeGreaterThan(0);
+      expect(screen.queryByText("NoModeModel")).not.toBeInTheDocument();
       expect(screen.queryByText("ChatModel")).not.toBeInTheDocument();
     });
   });
