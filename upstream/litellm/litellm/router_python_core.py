@@ -12804,7 +12804,10 @@ class PythonCore(DeprecatedRouterMembers):
         )
 
     def _core_get_configured_mode(self, model_name: str) -> "str | None":
-        """Return the mode explicitly configured for a concrete deployment."""
+        """Return the discovery mode of a routing group or a concrete deployment."""
+        group: Final = self.discovery_model_group(model_name)
+        if group is not None and group.mode is not None:
+            return group.mode
         deployment: Final = self._core_get_deployment_by_model_group_name(model_group_name=model_name)
         if deployment is None:
             return None
@@ -13276,7 +13279,11 @@ class PythonCore(DeprecatedRouterMembers):
             return "", ""
 
     def _set_model_group_info(
-        self, model_group: str, user_facing_model_group_name: str, team_id: str | None = None
+        self,
+        model_group: str,
+        user_facing_model_group_name: str,
+        team_id: str | None = None,
+        visited: frozenset[str] = frozenset(),
     ) -> ModelGroupInfo | None:
         """
         For a given model group name, return the combined model info
@@ -13285,6 +13292,8 @@ class PythonCore(DeprecatedRouterMembers):
         - ModelGroupInfo if able to construct a model group
         - None if error constructing model group info
         """
+        if model_group in visited:
+            return None
         model_group_info: ModelGroupInfo | None = None
 
         total_tpm: int | None = None
@@ -13294,6 +13303,7 @@ class PythonCore(DeprecatedRouterMembers):
         configurable_clientside_auth_params: CONFIGURABLE_CLIENTSIDE_AUTH_PARAMS = None
         reasoning_efforts_initialized = False
         reasoning_efforts_unknown = False
+        complexity_rows: Final[list[DeploymentTypedDict]] = []
         serves_team_deployments: Final = team_id is not None and bool(
             self._team_deployments_named(team_id, model_group)
         )
@@ -13317,6 +13327,8 @@ class PythonCore(DeprecatedRouterMembers):
                 continue
             # model in model group found #
             litellm_params = LiteLLM_Params(**model["litellm_params"])
+            if self._is_complexity_router_deployment(litellm_params):
+                complexity_rows.append(model)
             # get configurable clientside auth params
             configurable_clientside_auth_params = litellm_params.configurable_clientside_auth_params
 
@@ -13557,10 +13569,55 @@ class PythonCore(DeprecatedRouterMembers):
             if configurable_clientside_auth_params is not None:
                 model_group_info.configurable_clientside_auth_params = configurable_clientside_auth_params
 
+            if complexity_rows and len(complexity_rows) == len(model_list):
+                self._set_complexity_group_discovery(model_group_info, complexity_rows, team_id, visited | {model_group})
+
         return model_group_info
 
+    def _set_complexity_group_discovery(
+        self, group: ModelGroupInfo, rows: Sequence[DeploymentTypedDict], team_id: str | None, visited: frozenset[str]
+    ) -> None:
+        ids: Final = {(row.get("model_info") or {}).get("id") for row in rows}
+        names: Final = dict.fromkeys(
+            name
+            for entries in self._core_complexity_routers.values()
+            for entry in entries
+            if entry.deployment.model_info.id in ids
+            for name in entry.strategy.routable_tier_models()
+        )
+        targets: Final[list[ModelGroupInfo]] = []
+        for name in names:
+            target: Final = self._core_get_model_group_info(name, team_id=team_id, visited=visited)
+            if target is None:
+                return
+            targets.append(target)
+        if not targets:
+            return
+
+        efforts = targets[0].supported_reasoning_efforts
+        for target in targets[1:]:
+            if efforts is None or target.supported_reasoning_efforts is None:
+                efforts = None
+                break
+            efforts = intersect_supported_reasoning_efforts(efforts, target.supported_reasoning_efforts)
+        group.supported_reasoning_efforts = efforts
+        group.supports_reasoning = any(target.supports_reasoning for target in targets)
+        if group.mode is None:
+            group.mode = "responses" if all(target.mode == "responses" for target in targets) else "chat"
+        input_rates: Final = [target.input_cost_per_token for target in targets]
+        output_rates: Final = [target.output_cost_per_token for target in targets]
+        if group.input_cost_per_token is None and all(rate is not None for rate in input_rates):
+            group.input_cost_per_token = max(rate for rate in input_rates if rate is not None)
+        if group.output_cost_per_token is None and all(rate is not None for rate in output_rates):
+            group.output_cost_per_token = max(rate for rate in output_rates if rate is not None)
+
     def _core_get_model_group_info(
-        self, model_group: str, *, include_hidden: bool = False, team_id: str | None = None
+        self,
+        model_group: str,
+        *,
+        include_hidden: bool = False,
+        team_id: str | None = None,
+        visited: frozenset[str] = frozenset(),
     ) -> ModelGroupInfo | None:
         """
         For a given model group name, return the combined model info
@@ -13586,12 +13643,20 @@ class PythonCore(DeprecatedRouterMembers):
                 model_group=_router_model_group,
                 user_facing_model_group_name=model_group,
                 team_id=team_id,
+                visited=visited,
             )
 
         ## Check if actual model
         return self._set_model_group_info(
-            model_group=model_group, user_facing_model_group_name=model_group, team_id=team_id
+            model_group=model_group, user_facing_model_group_name=model_group, team_id=team_id, visited=visited
         )
+
+    def discovery_model_group(self, name: str, *, team_id: str | None = None) -> ModelGroupInfo | None:
+        """Return aggregate metadata for names not described by a single deployment."""
+        target: Final = self._core_get_model_from_alias(name) or name
+        if self.get_routing_group(target) is None and target not in self._core_complexity_routers:
+            return None
+        return self._core_get_model_group_info(name, team_id=team_id)
 
     async def _core_get_model_group_usage(self, model_group: str) -> tuple[int | None, int | None]:
         """

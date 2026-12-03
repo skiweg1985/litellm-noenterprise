@@ -179,6 +179,9 @@ jobs:
             browser: true
             commands: |
               python3 scripts/smoke_image.py "$IMAGE"
+              docker run --rm --network none --entrypoint python \
+                -v "$PWD/tests/deployment_patches/test_model_group_discovery.py:/tests/test_model_group_discovery.py:ro" \
+                "$IMAGE" /tests/test_model_group_discovery.py -v
               python3 scripts/test_openrouter_images.py "$IMAGE"
               python3 scripts/test_playground_live.py "$IMAGE"
               python3 scripts/test_extensions.py "$IMAGE"

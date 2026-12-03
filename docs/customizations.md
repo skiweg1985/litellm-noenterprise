@@ -361,6 +361,22 @@ catalog of the imported release ([rules and update](upstream.md#model-catalog)).
 Files under `upstream/litellm` are unchanged. The image build replaces the
 packaged backup file and the copy embedded in the native extension.
 
+## Routing group discovery in OpenCode
+
+`/v1/model/info` publishes a metadata row for each visible routing group and
+complexity router. It maps the group's existing reasoning levels, token prices,
+and mode to the fields OpenCode reads. `/v1/models` uses that same group mode
+to select the API. Deployment management continues to use deployment rows.
+
+For complexity routers, `router_python_core.py` intersects the reasoning
+levels of the configured tier targets and the default model. An unknown
+target leaves the levels unspecified. When every target has a token price,
+the listing shows the highest reported rate in each direction as an estimate.
+
+To send Azure Sol requests upstream through Responses, set
+`model_info.mode: responses` on the Azure deployment. LiteLLM's existing
+bridge handles Chat Completions clients on that deployment.
+
 ## Playground voice models
 
 Upstream's Playground opens every model with mode `realtime` on `/v1/realtime`,

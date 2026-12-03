@@ -17870,6 +17870,27 @@ def _model_info_json_response(data: Sequence[Mapping[str, object]] | Mapping[str
     )
 
 
+def _client_group_model_info(group: ModelGroupInfo) -> dict[str, object]:
+    info: Final = group.model_dump(
+        include={
+            "max_input_tokens",
+            "max_output_tokens",
+            "input_cost_per_token",
+            "output_cost_per_token",
+            "supports_function_calling",
+            "supports_reasoning",
+            "supports_vision",
+            "supported_openai_params",
+        },
+        exclude_none=True,
+    )
+    return {
+        "model_name": group.model_group,
+        "litellm_params": {},
+        "model_info": {**info, "mode": group.mode, "reasoning_effort_levels": group.supported_reasoning_efforts},
+    }
+
+
 @router.get(
     "/model/info",
     tags=["model management"],
@@ -17892,6 +17913,7 @@ async def model_info_v1(
         description="Filter models by team ID. Returns models with direct_access=True or teamId in access_via_team_ids",
     ),
     healthy_only: bool | None = False,
+    request: Request = None,  # pyright: ignore[reportArgumentType]  # FastAPI supplies this for HTTP requests
 ):
     """
     Provides more info about each model in /models, including config.yaml descriptions (except api key and api base)
@@ -18103,8 +18125,37 @@ async def model_info_v1(
         model for model in servable_rows if model.get("model_name") not in callback_hidden_names
     )
 
+    # Keep deployment reads intact. Publish a catalog row under each callable
+    # routing name so discovery clients can look it up by /v1/models ID.
+    group_rows: Final[list[dict[str, object]]] = []
+    if request is not None and request.url.path.endswith("/v1/model/info") and teamId is None:
+        from litellm.proxy.extensions.chatgpt_subscriptions.enforcement import hidden_models
+
+        group_hidden_names: Final = hidden_names | llm_router.health().fully_blocked_model_names() | await hidden_models(
+            llm_router, user_api_key_dict
+        )
+        names: Final = allowed_model_names if allowed_model_names is not None else registry.names()
+        candidates: Final = tuple(
+            name
+            for name in sorted(names)
+            if name not in group_hidden_names and (name in listed_names or llm_router.get_routing_group(name) is not None)
+        )
+        undiscoverable: Final = undiscoverable_model_names(
+            candidates, llm_router, user_api_key_dict, user_api_key_dict.team_id
+        )
+        hidden_groups: Final = await _names_hidden_by_listing_callbacks(
+            user_api_key_dict,
+            tuple(name for name in candidates if name not in listed_names and name not in undiscoverable),
+        )
+        for name in candidates:
+            if name in undiscoverable or name in callback_hidden_names or name in hidden_groups:
+                continue
+            group: Final = llm_router.discovery_model_group(name, team_id=user_api_key_dict.team_id)
+            if group is not None:
+                group_rows.append(_client_group_model_info(group))
+
     verbose_proxy_logger.debug("all_models: %s", visible_models)
-    return _model_info_json_response(visible_models)
+    return _model_info_json_response((*group_rows, *visible_models))
 
 
 @router.get(
