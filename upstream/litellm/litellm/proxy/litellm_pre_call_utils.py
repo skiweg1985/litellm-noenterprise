@@ -518,6 +518,7 @@ _ROUTER_RESERVED_METADATA_FIELDS: Final = frozenset(
         "subscription_logical_id",
         "subscription_ids",
         "subscription_attempts",
+        "subscription_skipped",
         "attempted_fallbacks",
         "original_model_group",
         "previous_models",

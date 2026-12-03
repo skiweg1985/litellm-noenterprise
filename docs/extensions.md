@@ -121,6 +121,24 @@ use excludes every subscription of the member, the group continues with its othe
 members; only when no member remains does the caller receive the 403 or 429. The
 reserve retry budget applies when the subscription model is called directly.
 
+Inspect `metadata.subscription_skipped` in `GET /spend/logs/v2` to see which
+assigned members selection excluded. Each record identifies the subscription,
+member and parent model, the reason and the time it was observed. Cooldown
+records include the status code, `cooldown_started_at` and expiry (`retry_at`)
+from the router cache. Fair-use records include the IDs, reset times, share and
+allowance of all blocking windows. Their `retry_at` is the earliest of those
+resets. Access denials carry no retry time. Records can appear alongside a
+successful subscription attempt or on a persisted row for a denied request.
+
+On a successful response served without a subscription,
+`x-litellm-subscription-skipped` summarizes the skips in this order:
+`fair_use`, `cooldown`, `access_denied`. Among skips with the same reason, the
+earliest retry time wins. `x-litellm-subscription-retry-at` and the
+`x-litellm-fair-use-*` values describe that same skip and, for fair use, its
+earliest resetting window. The retry time is a hint for when to reevaluate
+eligibility. Cooldown creation also produces an INFO entry with the
+subscription display name, model group, status code and duration.
+
 After connecting an account, **Assign to models** opens an optional review of
 existing ChatGPT models. Compatible reserve models append the account last;
 distribution models add it to their membership. Deselect any model to leave it

@@ -1,5 +1,6 @@
-"""Trusted, request-local subscription attempts; persisted with ordinary spend logs."""
+"""Trusted subscription attempts and skips persisted with ordinary spend logs."""
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -7,10 +8,11 @@ from uuid import uuid4
 from litellm.types.proxy.subscription_attribution import (
     SubscriptionAttemptRecord,
     SubscriptionAttributionMetadata,
+    SubscriptionSkipRecord,
 )
 
 FIELDS = frozenset(
-    {"subscription_logical_id", "subscription_ids", "subscription_attempts"}
+    {"subscription_logical_id", "subscription_ids", "subscription_attempts", "subscription_skipped"}
 )
 
 
@@ -70,6 +72,7 @@ class Attempt:
 class Ledger:
     logical_id: str = field(default_factory=lambda: str(uuid4()))
     attempts: list[Attempt] = field(default_factory=list)
+    skipped: list[SubscriptionSkipRecord] = field(default_factory=list)
 
 
 def ledger(logging_obj):
@@ -136,16 +139,29 @@ def begin(logging_obj, credential, model):
     return attempt
 
 
+def record_skip(logging_obj, value: SubscriptionSkipRecord):
+    if logging_obj is None:
+        return
+    state = ledger(logging_obj)
+    if all(skip["model_id"] != value["model_id"] for skip in state.skipped):
+        state.skipped.append(value)
+
+
 def snapshot(logging_obj) -> SubscriptionAttributionMetadata:
     state = getattr(logging_obj, "_chatgpt_subscription_ledger", None)
-    if not isinstance(state, Ledger) or not state.attempts:
+    if not isinstance(state, Ledger):
         return {}
-    attempts = [dict(attempt.value) for attempt in state.attempts]
-    return {
-        "subscription_logical_id": state.logical_id,
-        "subscription_ids": list(dict.fromkeys(a["subscription_id"] for a in attempts)),
-        "subscription_attempts": attempts,
-    }
+    fields: SubscriptionAttributionMetadata = {}
+    if state.attempts:
+        attempts = [dict(attempt.value) for attempt in state.attempts]
+        fields.update(
+            subscription_logical_id=state.logical_id,
+            subscription_ids=list(dict.fromkeys(a["subscription_id"] for a in attempts)),
+            subscription_attempts=attempts,
+        )
+    if state.skipped:
+        fields["subscription_skipped"] = deepcopy(state.skipped)
+    return fields
 
 
 def stamp(logging_obj):

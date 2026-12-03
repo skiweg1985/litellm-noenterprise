@@ -6,7 +6,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from litellm.types.proxy.subscription_attribution import SubscriptionSkipRecord
+
 from .accounts import Accounts
+from .fair_use_math import utc
 from .model_assignment import ASSIGNMENT, SubscriptionAssignment, _params
 
 MEMBER = "_subscription_member"
@@ -157,10 +160,14 @@ class Selection:
 
 
 def record_selection(deployment, logging_obj):
+    if logging_obj is None:
+        return
     member = (deployment.get("model_info") or {}).get(MEMBER)
+    if getattr(logging_obj, "_subscription_dispatched", False):
+        logging_obj._subscription_dispatched = False
     if getattr(logging_obj, "_subscription_fair_use_headers", None):
         logging_obj._subscription_fair_use_headers = {}
-    if not member or logging_obj is None:
+    if not member:
         return
     logging_obj._subscription_selection = Selection(
         member["parent"],
@@ -292,7 +299,7 @@ async def _expand_parent(router, managed_parent, request_kwargs, alone):
     accounts = await asyncio.to_thread(Accounts)
     by_id = {a.status()["subscription_id"]: a for a in accounts}
     logging_obj = (request_kwargs or {}).get("litellm_logging_obj")
-    from .attribution import snapshot
+    from .attribution import now, record_skip, snapshot
 
     attempted = {
         a["model_id"] for a in snapshot(logging_obj).get("subscription_attempts", [])
@@ -301,6 +308,8 @@ async def _expand_parent(router, managed_parent, request_kwargs, alone):
     from .enforcement import decisions
 
     result = []
+    skip_members = {}
+    parent_id = parent["model_info"]["id"]
     for index, identifier in enumerate(assignment.subscription_ids):
         account = by_id.get(identifier)
         if account is None:
@@ -309,9 +318,11 @@ async def _expand_parent(router, managed_parent, request_kwargs, alone):
         if not connection_eligible(status):
             continue
         candidate = deepcopy(parent)
-        model_id = member_model_id(parent["model_info"]["id"], identifier, assignment.mode)
+        model_id = member_model_id(parent_id, identifier, assignment.mode)
         if assignment.mode != "fixed" and model_id in attempted:
             continue
+        if logging_obj is not None and model_id not in attempted:
+            skip_members[account.name] = (identifier, status["display_name"], model_id)
         candidate["model_info"]["id"] = model_id
         candidate["model_info"][MEMBER] = {
             "parent": parent,
@@ -328,14 +339,61 @@ async def _expand_parent(router, managed_parent, request_kwargs, alone):
                 index + 1 if assignment.mode == "priority" else 1
             )
         result.append(candidate)
+
+    def observe_skip(alias, windows=(), *, cooldown=None):
+        if alias not in skip_members:
+            return
+        identifier, display_name, model_id = skip_members[alias]
+        record: SubscriptionSkipRecord = {
+            "subscription_id": identifier,
+            "display_name": display_name,
+            "model_id": model_id,
+            "parent_model_id": parent_id,
+            "reason": "access_denied",
+            "recorded_at": now(),
+        }
+        if cooldown is not None:
+            started = cooldown["timestamp"]
+            record.update(
+                reason="cooldown",
+                error_code=cooldown["status_code"],
+                cooldown_started_at=utc(started),
+                retry_at=utc(started + cooldown["cooldown_time"]),
+            )
+        elif windows:
+            blocking_windows = []
+            for window in sorted(windows, key=lambda w: w["reset_at"]):
+                row = window["users"][caller.identity]
+                blocking_windows.append({
+                    "id": window["id"],
+                    "reset_at": utc(window["reset_at"]),
+                    "share": row["share"],
+                    "allowance": row["allowance"],
+                })
+            record.update(
+                reason="fair_use",
+                retry_at=blocking_windows[0]["reset_at"],
+                blocking_windows=blocking_windows,
+            )
+        record_skip(logging_obj, record)
+
     blocked = await member_cooldowns(router, [d["model_info"]["id"] for d in result])
+    for alias, (_, _, model_id) in skip_members.items():
+        if model_id in blocked:
+            observe_skip(alias, cooldown=blocked[model_id])
     result = [d for d in result if d["model_info"]["id"] not in blocked]
     aliases = [by_id[i].name for i in assignment.subscription_ids if i in by_id]
     if not aliases:
         raise unavailable()
     eligible = [by_id[d["model_info"][MEMBER]["subscription_id"]].name for d in result]
-    allowed = await decisions(await asyncio.to_thread(accounts.registry.read), aliases,
-                              Caller.from_request(request_kwargs), eligible=set(eligible))
+    caller = Caller.from_request(request_kwargs)
+    allowed = await decisions(
+        await asyncio.to_thread(accounts.registry.read),
+        aliases,
+        caller,
+        eligible=set(eligible),
+        on_skip=observe_skip,
+    )
     result = [d for d, alias in zip(result, eligible) if alias in allowed]
     if not result:
         raise unavailable()

@@ -10,8 +10,8 @@ import litellm
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 from litellm.proxy.extensions.chatgpt_subscriptions import access, counters, enforcement, fair_use
 from litellm.proxy.extensions.chatgpt_subscriptions.accounts import Accounts
-from litellm.proxy.extensions.chatgpt_subscriptions.attribution import CredentialSnapshot, begin
-from litellm.proxy.extensions.chatgpt_subscriptions.expansion import expand_candidates, MEMBER
+from litellm.proxy.extensions.chatgpt_subscriptions.attribution import CredentialSnapshot, begin, snapshot
+from litellm.proxy.extensions.chatgpt_subscriptions.expansion import expand_candidates, MEMBER, member_model_id, record_selection
 from litellm.proxy.extensions.chatgpt_subscriptions.fair_use_math import utc
 from litellm.proxy.extensions.chatgpt_subscriptions.policy import record_failure
 from litellm.router_utils.cooldown_handlers import set_cooldown_deployments
@@ -93,6 +93,53 @@ class EnforcementTests(unittest.IsolatedAsyncioTestCase):
         logger = SimpleNamespace(model_call_details={"litellm_params": light})
         await enforcement.dispatch(logger, CredentialSnapshot(self.ids["a"], "A", None))
         self.assertEqual(fair_use.dispatched_headers(logger)["x-litellm-fair-use-allowance"], "50.0")
+
+    async def test_skip_headers_use_one_member_and_its_earliest_blocking_window(self):
+        self.quota("a", 95, 90)
+        self.quota("b", 0, 95, 45)
+        model_id = member_model_id("parent", self.ids["c"], "priority")
+        self.router.health.return_value.cooldowns.async_get_active_cooldowns.return_value = [
+            (model_id, {"timestamp": self.now, "status_code": "503", "cooldown_time": 30}),
+        ]
+        logger = SimpleNamespace()
+        data = {**self.data, "litellm_logging_obj": logger}
+        for _ in range(2):
+            with self.assertRaises(enforcement.FairUseLimitExceeded):
+                await expand_candidates(self.router, self.parent("priority"), data)
+        skips = {r["subscription_id"]: r for r in snapshot(logger)["subscription_skipped"]}
+        self.assertEqual(len(snapshot(logger)["subscription_skipped"]), 3)
+        self.assertEqual([w["id"] for w in skips[self.ids["a"]]["blocking_windows"]], ["primary", "secondary"])
+        self.assertEqual(skips[self.ids["c"]]["retry_at"], utc(self.now + 30))
+        self.assertEqual(fair_use.dispatched_headers(logger), {
+            "x-litellm-subscription-skipped": "fair_use",
+            "x-litellm-subscription-retry-at": utc(self.now + 90),
+            "x-litellm-fair-use-share": "85.5",
+            "x-litellm-fair-use-allowance": "50.0",
+            "x-litellm-fair-use-reset": utc(self.now + 90),
+        })
+
+    async def test_managed_cooldown_logs_only_attribution_and_timing(self):
+        logger = SimpleNamespace(model_call_details={})
+        parent = self.parent("priority")
+        parent["model_info"]["cooldown_time"] = 120
+        member_id = member_model_id("parent", self.ids["a"], "priority")
+        record_selection({"model_info": {"id": member_id, MEMBER: {
+            "parent": parent, "subscription_id": self.ids["a"], "revision": "v1",
+        }}}, logger)
+        logger._chatgpt_subscription_deployment_id = member_id
+        credential = CredentialSnapshot(self.ids["a"], "Primary", None, "synthetic-fingerprint")
+        begin(logger, credential, "chatgpt/test")
+        error = litellm.ServiceUnavailableError(
+            message="synthetic-failure-body", model="chatgpt/test", llm_provider="chatgpt",
+        )
+        with self.assertLogs("LiteLLM Router", level="INFO") as logs:
+            self.assertTrue(await record_failure(self.router, {"litellm_logging_obj": logger}, error))
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "INFO")
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "Subscription cooldown set for 'Primary' in model group 'public' (status 503, 120 seconds)",
+        )
 
     async def test_config_precheck_candidates_and_actual_dispatch(self):
         from litellm.proxy.route_llm_request import _raise_if_model_fully_blocked

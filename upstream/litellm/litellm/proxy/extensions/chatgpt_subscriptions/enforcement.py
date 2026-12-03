@@ -49,11 +49,16 @@ def is_chatgpt(deployment):
     return params.get("custom_llm_provider") == "chatgpt" or str(params.get("model", "")).startswith("chatgpt/")
 
 
-async def decisions(registry, aliases, caller, eligible=None):
+async def decisions(registry, aliases, caller, eligible=None, *, on_skip=None):
     records = registry["accounts"]
     factors = registry["fair_use_factors"]
     grants = await Grants.resolve([records[a] for a in aliases if a in records], callers=[caller])
     permitted = [a for a in aliases if a not in records or grants.permits(records[a]["access"], caller)]
+    if on_skip is not None:
+        permitted_aliases = set(permitted)
+        for alias in aliases:
+            if alias not in permitted_aliases and (eligible is None or alias in eligible):
+                on_skip(alias, [])
     if not permitted:
         raise SubscriptionAccessDenied()
     allowed, blocks = {}, []
@@ -73,6 +78,8 @@ async def decisions(registry, aliases, caller, eligible=None):
         state, windows = await evaluate(record, factors, registry["model_weights"], caller)
         blocking = [w for w in windows if w["users"][caller.identity]["throttled"]]
         if blocking:
+            if on_skip is not None:
+                on_skip(alias, blocking)
             blocks.extend((w, record["display_name"]) for w in blocking)
         else:
             allowed[alias] = response_headers(windows, caller.identity) if state == "current" else {}
@@ -106,6 +113,7 @@ async def dispatch(logging_obj, credential):
     caller = Caller.from_request(data)
     logging_obj._subscription_caller = caller
     headers = (await decisions(registry, [alias], caller))[alias]
+    logging_obj._subscription_dispatched = True
     snapshot = quotas.snapshots.get(credential.subscription_id)
     if headers and quota_state(snapshot, time.time(), quotas.interval) == "current":
         logging_obj._subscription_headers_until = min(snapshot["fetched_at"] + 3 * quotas.interval,

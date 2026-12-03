@@ -1,11 +1,13 @@
 """Cached provider windows, quota evaluation and public status projections."""
 import asyncio
 import time
+from datetime import datetime
 
 import litellm
 
 from .access import Caller, Grants
 from .accounts import _env_seconds
+from .attribution import snapshot
 from .counters import counters
 from .fair_use_math import WINDOWS, active_windows, quota_state, utc, window_name, window_users
 from .fair_use_weights import ModelPricing
@@ -122,4 +124,24 @@ def dispatched_headers(logging_obj):
     headers = getattr(logging_obj, "_subscription_fair_use_headers", None)
     if isinstance(headers, dict) and headers and time.time() < logging_obj._subscription_headers_until:
         return headers
-    return {}
+    if getattr(logging_obj, "_subscription_dispatched", False) is True:
+        return {}
+    skipped = snapshot(logging_obj).get("subscription_skipped", [])
+    if not skipped:
+        return {}
+    priority = {"fair_use": 0, "cooldown": 1, "access_denied": 2}
+    selected = min(skipped, key=lambda skip: (
+        priority[skip["reason"]],
+        datetime.fromisoformat(skip.get("retry_at", "9999-12-31T23:59:59Z")),
+    ))
+    result = {"x-litellm-subscription-skipped": selected["reason"]}
+    if "retry_at" in selected:
+        result["x-litellm-subscription-retry-at"] = selected["retry_at"]
+    if selected["reason"] == "fair_use":
+        window = selected["blocking_windows"][0]
+        result.update({
+            "x-litellm-fair-use-share": f'{window["share"]:.1f}',
+            "x-litellm-fair-use-allowance": f'{window["allowance"]:.1f}',
+            "x-litellm-fair-use-reset": window["reset_at"],
+        })
+    return result

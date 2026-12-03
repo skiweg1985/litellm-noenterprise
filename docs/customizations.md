@@ -203,6 +203,18 @@ The monitoring overview in `routes.py` also returns `display_name` and
 `subscription_id`, so cost dashboards can match dashboard-created
 subscriptions (`sub_<hex>`) to spend-log attempts.
 
+Issue #87 adds request-level skip records. In the subscription package,
+`expansion.py` and `enforcement.py` capture exclusions during selection,
+`attribution.py` deduplicates them by member, `fair_use.py` supplies response
+headers, and `policy.py` logs cooldown creation at INFO. The skip record types
+are in `types/proxy/subscription_attribution.py`.
+
+- `proxy/litellm_pre_call_utils.py` strips client-supplied
+  `subscription_skipped` metadata.
+- `types/utils.py` and `proxy/_types.py` declare the field for standard logging
+  and spend metadata. `proxy/spend_tracking/spend_tracking_utils.py` omits it on
+  rows with no skip records.
+
 Fair-use hooks in LiteLLM:
 
 - `router_python_core.py` (upstream's router core since 1.109.5; `router.py` is

@@ -265,7 +265,7 @@ general_settings:
             args.image,
             "/work/tests/identity/fixtures/issuer.py",
         )
-        if unpriced_models:
+        if unpriced_models or fnmatch.fnmatch("test_subscription_skipped.py", args.test_pattern):
             run("provider", *mount, "--entrypoint", "python", args.image, "/work/tests/identity/fixtures/provider.py")
         source_env = (["-e", "PYTHONPATH=/work/upstream/litellm"] if args.source_overlay else [])
         if args.source_overlay and (args.oidc_settings or args.oidc_linking):

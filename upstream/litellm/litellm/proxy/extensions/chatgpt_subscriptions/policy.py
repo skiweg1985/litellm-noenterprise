@@ -3,6 +3,8 @@
 import time
 from dataclasses import dataclass
 
+from litellm._logging import verbose_router_logger
+
 from .expansion import Selection, current_parent, hydrate_missing_parent
 from .model_assignment import ASSIGNMENT, SubscriptionAssignment
 
@@ -109,6 +111,13 @@ async def record_failure(router, kwargs, error):
         original_exception=error,
         exception_status=code,
         cooldown_time=cooldown,
+    )
+    verbose_router_logger.info(
+        "Subscription cooldown set for %r in model group %r (status %s, %s seconds)",
+        attempts[-1]["display_name"],
+        selection.parent["model_name"],
+        code,
+        cooldown,
     )
     if code in (401, 403):
         from .accounts import Accounts
