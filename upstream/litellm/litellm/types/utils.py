@@ -3433,6 +3433,7 @@ class StandardLoggingMetadata(StandardLoggingUserAPIKeyMetadata):
     subscription_logical_id: NotRequired[str | None]
     subscription_ids: NotRequired[list[str] | None]
     subscription_attempts: NotRequired[list[dict] | None]
+    subscription_skipped: NotRequired[list[dict] | None]
     """
     Specific metadata k,v pairs logged to integration for easier cost tracking and prompt management
     """
