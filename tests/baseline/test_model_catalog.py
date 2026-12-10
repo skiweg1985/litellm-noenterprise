@@ -121,6 +121,11 @@ class UpdateTests(unittest.TestCase):
              'output_cost_per_video_clip.5s.720p'),
             (model(off_peak_pricing={'windows': [{'input_cost_per_token': 'free'}]}),
              'off_peak_pricing.windows[0].input_cost_per_token'),
+            (model(scheduled_pricing=[{'effective_at': '2027-02-01T08:00:00Z', 'input_cost_per_token': '1e-6'}]),
+             'scheduled_pricing[0].input_cost_per_token'),
+            (model(scheduled_pricing=[{'effective_at': '2027-02-01T08:00:00Z', 'output_cost_per_token': -1}]),
+             'scheduled_pricing[0].output_cost_per_token'),
+            (model(scheduled_pricing=[{'note': 'later'}]), 'scheduled_pricing[0].note'),
         )
         for entry, path in cases:
             with self.subTest(path=path):
@@ -145,6 +150,16 @@ class UpdateTests(unittest.TestCase):
             'input_cost_per_token': 0,
             'output_cost_per_token': 1e-6,
         })
+        catalog, _ = self.run_update({'a': entry}, {'a': model()})
+        self.assertEqual(catalog['a'], entry)
+
+    def test_preserves_scheduled_prices(self):
+        entry = model(scheduled_pricing=[{
+            'effective_at': '2027-02-01T08:00:00Z',
+            'source': 'https://provider.example/pricing',
+            'input_cost_per_token': 2.5e-6,
+            'output_cost_per_token': 7.5e-6,
+        }])
         catalog, _ = self.run_update({'a': entry}, {'a': model()})
         self.assertEqual(catalog['a'], entry)
 

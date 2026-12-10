@@ -267,7 +267,9 @@ used unless a deployment explicitly enables remote loading.
 - Invalid input, or a catalog with fewer than 95 percent of the previous entries,
   stops the run before any file is written.
 - Prices must be finite, non-negative numbers, including values inside tiers
-  and price maps. Off-peak schedule fields can contain text.
+  and price maps. Off-peak schedule fields can contain text, and so can
+  `effective_at` and `source` in `scheduled_pricing`. LiteLLM 1.109.5 does not
+  apply scheduled prices; the catalog keeps them for later releases.
 
 ### Publish and monitor the catalog
 
