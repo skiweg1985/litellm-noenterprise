@@ -72,8 +72,8 @@ def prices(entry):
     return dict(price_leaves(entry))
 
 
-def is_off_peak_schedule(path):
-    # These fields can carry text alongside the numeric rates.
+def is_schedule_text(path):
+    # Off-peak windows and scheduled prices carry text alongside the numeric rates.
     match path:
         case ('off_peak_pricing', 'weekday_timezone' | 'hours_utc'):
             return True
@@ -82,6 +82,8 @@ def is_off_peak_schedule(path):
         case ('off_peak_pricing', 'windows', int(), 'hours_utc'):
             return True
         case ('off_peak_pricing', 'windows', int(), 'hours_utc' | 'weekdays', int()):
+            return True
+        case ('scheduled_pricing', int(), 'effective_at' | 'source'):
             return True
     return False
 
@@ -106,7 +108,7 @@ def validate(catalog, name):
             if is_number(value):
                 if value < 0 or (isinstance(value, float) and not math.isfinite(value)):
                     raise CatalogError(f'{name}: {model} has an invalid price in {format_price_path(path)}')
-            elif not (isinstance(value, str) and is_off_peak_schedule(path)):
+            elif not (isinstance(value, str) and is_schedule_text(path)):
                 raise CatalogError(f'{name}: {model} has a non-numeric price in {format_price_path(path)}')
 
 
