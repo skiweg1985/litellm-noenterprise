@@ -249,8 +249,10 @@ upstream commit and can be newer than the imported release:
 - `model_prices_and_context_window.json`: the shipped catalog.
 - `source.json`: the upstream commit and the SHA-256 of both files.
 
-The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so the bundled catalog is
-used unless a deployment explicitly enables remote loading.
+The image loads the [published catalog](#publish-and-monitor-the-catalog) at
+startup. If the fetch fails, for example without network access, it uses the
+bundled catalog. A deployment that sets `LITELLM_LOCAL_MODEL_COST_MAP=True`
+uses only the bundled catalog.
 
 `scripts/update_model_catalog.py` applies these rules:
 
@@ -295,11 +297,11 @@ days. Exit 2 means the monitor could not determine the status. Monitoring from
 outside Actions catches a stopped schedule, including GitHub disabling it after
 60 days of repository inactivity.
 
-### Activate runtime loading
+### Runtime loading
 
-Use a test instance first. Confirm direct HTTPS access to the raw file host,
-the actual worker count, and startup time and memory with the full catalog.
-Set both variables in the deployment and restart with the **same image**:
+The image sets both variables. A deployment needs to set them only to use
+another URL. Older images load only the bundle; set both variables in their
+deployment and restart with the **same image**:
 
 ```sh
 LITELLM_LOCAL_MODEL_COST_MAP=False
@@ -323,6 +325,10 @@ worker directly. With administrative access:
    price on each worker (`GET /public/litellm_model_cost_map`). One successful
    response through a load balancer does not establish convergence.
 
+Confirm direct HTTPS access to the raw file host, the actual worker count, and
+startup time and memory with the full catalog on a test instance first. The
+catalog is loaded at startup only; periodic reloads need the schedule in step 2.
+
 A failed fetch at startup uses the bundled catalog (`source: local` with a
 `fallback_reason`). Transient failures may recover through a background retry.
 A failed manual reload returns HTTP 502 and keeps the loaded prices. Confirm
@@ -339,8 +345,8 @@ Reload and verify the restored blob on each worker before unpausing. Resume
 publishing only when a new check would not reintroduce the problem.
 
 To return a gateway to its bundle, cancel its schedule with
-`DELETE /schedule/model_cost_map_reload`, set `LITELLM_LOCAL_MODEL_COST_MAP=True`,
-remove the URL and restart the same image. Check for `source: local` and
+`DELETE /schedule/model_cost_map_reload`, set `LITELLM_LOCAL_MODEL_COST_MAP=True`
+and restart the same image. Check for `source: local` and
 `is_env_forced: true`.
 
 Before an image release, refresh the fallback in a PR on `main` using one

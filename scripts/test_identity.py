@@ -49,7 +49,13 @@ prefix = "litellm-ne-identity-" + uuid.uuid4().hex[:8]
 containers = []
 
 
+# Tests that do not test catalog loading use the bundled catalog, so their result does not depend on the publication.
+BUNDLED_CATALOG = ("-e", "LITELLM_LOCAL_MODEL_COST_MAP=True")
+
+
 def docker(*parts, check=True):
+    if parts[:1] == ("run",):
+        parts = ("run", *BUNDLED_CATALOG, *parts[1:])
     return subprocess.run(
         ["docker", *parts], check=check, text=True, capture_output=True
     )

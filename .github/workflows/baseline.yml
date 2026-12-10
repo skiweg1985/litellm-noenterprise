@@ -91,6 +91,7 @@ jobs:
         if: github.event_name != 'push'
         run: |
           docker run --rm --network none --entrypoint python \
+            -e LITELLM_LOCAL_MODEL_COST_MAP=True \
             -e CHECKED_CATALOG_DIR=/checked -v "$PWD/catalog:/checked:ro" \
             -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
             "$IMAGE" /tests/test_model_catalog.py -v CandidateCatalogTests
@@ -180,6 +181,7 @@ jobs:
             commands: |
               python3 scripts/smoke_image.py "$IMAGE"
               docker run --rm --network none --entrypoint python \
+                -e LITELLM_LOCAL_MODEL_COST_MAP=True \
                 -v "$PWD/tests/deployment_patches/test_model_group_discovery.py:/tests/test_model_group_discovery.py:ro" \
                 "$IMAGE" /tests/test_model_group_discovery.py -v
               python3 scripts/test_openrouter_images.py "$IMAGE"

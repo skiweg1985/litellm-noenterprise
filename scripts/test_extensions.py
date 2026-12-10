@@ -13,6 +13,8 @@ def main():
     root = Path(__file__).resolve().parents[1]
     command = [
         "docker", "run", "--rm", "--network", "none",
+        # Use the bundled catalog, so the result does not depend on the publication.
+        "-e", "LITELLM_LOCAL_MODEL_COST_MAP=True",
         "--mount", f"type=bind,src={root / 'tests'},dst=/tests,readonly",
         "--entrypoint", "python", args.image,
     ]
