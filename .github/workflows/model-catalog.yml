@@ -72,6 +72,7 @@ jobs:
           docker buildx build --platform linux/amd64 --progress plain --load \
             --build-arg NATIVE_BASE=native-deps -t litellm-catalog:checked .
           docker run --rm --network none --entrypoint python \
+            -e LITELLM_LOCAL_MODEL_COST_MAP=True \
             -e CHECKED_CATALOG_DIR=/checked -v "$RUNNER_TEMP/checked:/checked:ro" \
             -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
             litellm-catalog:checked /tests/test_model_catalog.py -v CandidateCatalogTests

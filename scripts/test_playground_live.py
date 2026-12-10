@@ -51,7 +51,10 @@ def main():
     prefix = "litellm-ne-voice-" + uuid.uuid4().hex[:8]
     containers = []
 
+    # Tests that do not test catalog loading use the bundled catalog, so their result does not depend on the publication.
     def docker(*parts, check=True):
+        if parts[:1] == ("run",):
+            parts = ("run", "-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", *parts[1:])
         return subprocess.run(["docker", *parts], check=check, text=True, capture_output=True)
 
     def run(name, *parts):

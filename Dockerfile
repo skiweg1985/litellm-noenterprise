@@ -79,7 +79,9 @@ COPY --from=native /out/notices/ /usr/share/licenses/litellm-noenterprise/rust/
 COPY upstream/litellm/ui/litellm-dashboard/src/components/chat/moyai/LICENSE.txt upstream/litellm/ui/litellm-dashboard/src/components/chat/moyai/FONT-LICENSE.txt /usr/share/licenses/litellm-noenterprise/dashboard/moyai/
 ENV PATH=/opt/venv/bin:$PATH PRISMA_BINARY_CACHE_DIR=/opt/prisma PRISMA_USE_GLOBAL_NODE=1 \
     PRISMA_CLI_PATH=/opt/prisma/node_modules/.bin/prisma PRISMA_OFFLINE_MODE=true \
-    LITELLM_LOCAL_MODEL_COST_MAP=True LITELLM_TELEMETRY=False PYTHONDONTWRITEBYTECODE=1 \
+    LITELLM_LOCAL_MODEL_COST_MAP=False \
+    LITELLM_MODEL_COST_MAP_URL=https://raw.githubusercontent.com/skiweg1985/litellm-noenterprise/model-catalog/model_prices_and_context_window.json \
+    LITELLM_TELEMETRY=False PYTHONDONTWRITEBYTECODE=1 \
     CHATGPT_TOKEN_DIR=/var/lib/litellm/chatgpt
 WORKDIR /app
 RUN useradd --uid 10001 --create-home litellm \

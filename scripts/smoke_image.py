@@ -19,7 +19,12 @@ name='litellm-ne-test-'+uuid.uuid4().hex[:8]
 proxy=name+'-proxy'
 upstream=name+'-upstream'
 
+# Tests that do not test catalog loading use the bundled catalog, so their result does not depend on the publication.
+BUNDLED_CATALOG=('-e','LITELLM_LOCAL_MODEL_COST_MAP=True')
+
 def docker(*parts,check=True):
+    if parts[:1]==('run',):
+        parts=('run',*BUNDLED_CATALOG,*parts[1:])
     return subprocess.run(['docker',*parts],check=check,text=True,capture_output=True)
 
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -28,6 +33,22 @@ def request(url,data=None,token=True):
     if token:
         headers['Authorization']='Bearer sk-baseline-test-only'
     return opener.open(urllib.request.Request(url,data=json.dumps(data).encode() if data is not None else None,headers=headers),timeout=10)
+
+CATALOG_URL='https://raw.githubusercontent.com/skiweg1985/litellm-noenterprise/model-catalog/model_prices_and_context_window.json'
+env=dict(item.split('=',1) for item in json.loads(docker('image','inspect','--format','{{json .Config.Env}}',args.image).stdout))
+assert env.get('LITELLM_LOCAL_MODEL_COST_MAP')=='False', env.get('LITELLM_LOCAL_MODEL_COST_MAP')
+assert env.get('LITELLM_MODEL_COST_MAP_URL')==CATALOG_URL, env.get('LITELLM_MODEL_COST_MAP_URL')
+# Without network access the default must fall back to the bundled catalog instead of failing.
+offline=subprocess.run(['docker','run','--rm','--network','none','--entrypoint','python',args.image,'-c',
+    'import json, litellm\n'
+    'from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info as info\n'
+    'print(json.dumps({**info(), "entries": len(litellm.model_cost)}, default=str))'],
+    check=True,text=True,capture_output=True,timeout=120)
+source=json.loads(offline.stdout.strip().splitlines()[-1])
+assert source['source']=='local' and source['url']==CATALOG_URL and not source['is_env_forced'], source
+assert (source['fallback_reason'] or '').startswith('Remote fetch failed'), source
+assert source['entries']>1000, source['entries']
+print('PASS catalog default falls back to the bundle without network access')
 
 with tempfile.TemporaryDirectory(prefix=name) as tmp:
     config=Path(tmp)/'config.yaml'
