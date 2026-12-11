@@ -1,9 +1,20 @@
 import { useSyncExternalStore } from "react";
-import { act, fireEvent, renderWithProviders, screen, waitFor, within } from "../../../../../tests/test-utils";
+import {
+  act,
+  fireEvent,
+  renderWithProviders,
+  screen,
+  waitFor,
+  within,
+  testQueryClient,
+} from "../../../../../tests/test-utils";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddModelPanel from "./AddModelPanel";
+import { getSubscriptions } from "@/lib/http/chatgptSubscriptions";
+
+vi.mock("@/lib/http/chatgptSubscriptions", () => ({ getSubscriptions: vi.fn() }));
 
 const modelCreateCall = vi.fn();
 const mockPtuEnabled = vi.fn();
@@ -189,6 +200,50 @@ describe("AddModelPanel submit payload contract", () => {
     mockUseModelCostMap.mockReturnValue({ data: {} });
     mockPtuEnabled.mockReturnValue(false);
     mockAuthorized.mockReturnValue(PROXY_ADMIN);
+  });
+
+  it.each([false, true])("publishes one card model with compatible peers: %s", async (multiple) => {
+    testQueryClient.clear();
+    const id = "a28c114f-05bb-4b71-af6f-e114be7c5f36";
+    const seat = (name: string, slug = "example") => ({
+      account: name,
+      display_name: name,
+      subscription_id: name,
+      retired: false,
+      token_valid: true,
+      available_models: { models: [{ slug, name: slug }], missing: [] },
+    });
+    vi.mocked(getSubscriptions).mockResolvedValue({
+      accounts: [
+        ...(multiple ? [seat("second"), seat("third")] : []),
+        { ...seat("first"), subscription_id: id },
+        seat("incompatible", "different"),
+        { ...seat("disconnected"), token_valid: false },
+        { ...seat("retired"), retired: true },
+      ],
+      problems: [],
+    } as never);
+    const { user, submit } = await setup(`?subscription=${id}&subscription_model=example`);
+    const name = within(await screen.findByRole("table")).getByRole("textbox");
+    expect(name).toHaveValue("example");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Subscription routing mode" })).toHaveTextContent(
+        multiple ? "Distribute requests" : "Fixed subscription",
+      ),
+    );
+    await user.type(name, "-public");
+    await submit();
+    expect(modelCreateCall).toHaveBeenCalledTimes(1);
+    expect(lastCreatedModel()).toMatchObject({
+      model_name: "example-public",
+      litellm_params: { model: "chatgpt/example" },
+      model_info: {
+        subscription_assignment: {
+          mode: multiple ? "distribution" : "fixed",
+          subscription_ids: multiple ? [id, "second", "third"] : [id],
+        },
+      },
+    });
   });
 
   it("lists catalog models in the model picker, not entries registered at runtime for deployments", async () => {

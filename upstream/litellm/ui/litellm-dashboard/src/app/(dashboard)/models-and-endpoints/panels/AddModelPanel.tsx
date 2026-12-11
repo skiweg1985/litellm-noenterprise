@@ -36,6 +36,9 @@ export default function AddModelPanel() {
           custom_llm_provider: "CHATGPT",
           subscription_id: prefill.subscription,
           model: [`chatgpt/${prefill.subscription_model}`],
+          model_mappings: [
+            { public_name: prefill.subscription_model, litellm_model: `chatgpt/${prefill.subscription_model}` },
+          ],
         }
       : INITIAL_VALUES,
   });

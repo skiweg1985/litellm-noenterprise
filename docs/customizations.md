@@ -252,6 +252,9 @@ Hooks in upstream files:
   (`components/logs/`), navigation entries (`leftnav.tsx`,
   `page_metadata.ts`, and `app/(dashboard)/legacyPageRoutes.ts` for old
   `?page=` links), API types (`scripts/gen-api-types.mjs`, `lib/http/`).
+  `SubscriptionModelFields.tsx` selects compatible connections once the catalog
+  loads, unless the administrator has already changed the selection. The panel
+  suggests the provider model name without the `chatgpt/` prefix.
   Subscription links open the add-model tab through upstream's URL tabs on
   the models page; `panels/AddModelPanel.tsx` applies the subscription prefill.
   Issue #48 adds the following dashboard changes (application paths are relative to `src/`).

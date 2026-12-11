@@ -35,10 +35,11 @@ test("administrators create and reorder a preferred subscription with reserves i
     }
     await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${accounts[0].subscription_id}`);
     await page.getByRole("region", { name: `Subscription ${accounts[0].display_name}`, exact: true }).getByRole("link", { name: "Add model gpt-5.4", exact: true }).click();
-    await page.getByRole("combobox", { name: "Subscription routing mode", exact: true }).click();
+    const routingMode = page.getByRole("combobox", { name: "Subscription routing mode", exact: true });
+    await expect(routingMode).toContainText("Distribute requests");
+    await routingMode.click();
     await page.getByRole("option", { name: "Preferred subscription with reserves", exact: true }).click();
-    await page.getByRole("combobox", { name: "Add subscription", exact: true }).click();
-    await page.getByRole("option", { name: accounts[1].display_name, exact: true }).click();
+    await expect(page.getByRole("list", { name: "ChatGPT subscriptions" })).toContainText(accounts[1].display_name);
     const modelName = `browser-reserve-${marker}`;
     await page.getByRole("table").getByRole("textbox").fill(modelName);
     const saving = page.waitForResponse((response) => response.url().endsWith("/model/new") && response.request().method() === "POST");
