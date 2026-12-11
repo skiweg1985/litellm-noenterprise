@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useFormContext, useWatch } from "react-hook-form";
 import { DataTable } from "@/components/shared/DataTable";
-import { Input } from "@/components/ui/input";
+import { ModelNameInput } from "@/components/subscriptions/ModelNameConflict";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { validatorRules } from "../common_components/formRules";
 import { MountedFormField, type MountedFormValues } from "../common_components/MountedFormField";
@@ -80,7 +80,7 @@ const PublicNameInput: React.FC<{ readonly index: number; readonly value: string
     );
   };
 
-  return <Input value={value} onChange={handleChange} />;
+  return <ModelNameInput value={value} onChange={handleChange} />;
 };
 
 /**

@@ -5,6 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useQueryClient } from "@tanstack/react-query";
 import AddModelForm from "@/components/add_model/AddModelForm";
+import { NameConflictContext, type modelNameConflict } from "@/components/subscriptions/ModelNameConflict";
 import { handleAddModelSubmit } from "@/components/add_model/handle_add_model_submit";
 import {
   projectMountedValues,
@@ -26,6 +27,7 @@ const PREFILL_URL_PARAMS = { provider: parseAsString, litellm_model: parseAsStri
 
 export default function AddModelPanel() {
   const { accessToken } = useAuthorized();
+  const [conflict, setConflict] = useState<ReturnType<typeof modelNameConflict>>(null);
   const [params, setParams] = useQueryStates(subscriptionPrefillParsers);
   const [prefill] = useState(() => (params.subscription && params.subscription_model ? params : null));
   const form = useForm<MountedFormValues>({
@@ -91,7 +93,7 @@ export default function AddModelPanel() {
     if (!isValid) {
       return false;
     }
-    await handleAddModelSubmit(
+    const result = await handleAddModelSubmit(
       mountedValues(),
       accessToken,
       {
@@ -102,24 +104,27 @@ export default function AddModelPanel() {
       },
       refresh,
     );
-    return true;
+    setConflict(result ?? null);
+    return !result;
   };
 
   return (
-    <AddModelForm
-      form={form}
-      registry={registry}
-      mountedValues={mountedValues}
-      handleOk={handleOk}
-      selectedProvider={selectedProvider}
-      setSelectedProvider={setSelectedProvider}
-      providerModels={providerModels}
-      getPlaceholder={getPlaceholder}
-      showAdvancedSettings={showAdvancedSettings}
-      setShowAdvancedSettings={setShowAdvancedSettings}
-      teams={teams ?? null}
-      credentials={credentialsResponse?.credentials || []}
-      decisionCatalog={decisionCatalog}
-    />
+    <NameConflictContext.Provider value={conflict}>
+      <AddModelForm
+        form={form}
+        registry={registry}
+        mountedValues={mountedValues}
+        handleOk={handleOk}
+        selectedProvider={selectedProvider}
+        setSelectedProvider={setSelectedProvider}
+        providerModels={providerModels}
+        getPlaceholder={getPlaceholder}
+        showAdvancedSettings={showAdvancedSettings}
+        setShowAdvancedSettings={setShowAdvancedSettings}
+        teams={teams ?? null}
+        credentials={credentialsResponse?.credentials || []}
+        decisionCatalog={decisionCatalog}
+      />
+    </NameConflictContext.Provider>
   );
 }

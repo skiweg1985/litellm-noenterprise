@@ -131,6 +131,7 @@ import type {
 } from "@/app/(dashboard)/usage/_components/components/SubscriptionCost/types";
 import type { RoutingDecision } from "./logs/detail/RoutingDecisionCard";
 import {
+  ApiError,
   createApiClient,
   deriveErrorMessage,
   extractProxyErrorMessage,
@@ -2602,6 +2603,12 @@ export const modelPatchUpdateCall = async (
     });
 
     if (!response.ok) {
+      if (response.status === 409) {
+        const body = await response.clone().json().catch(() => null);
+        if (body?.error?.type === "subscription_name_conflict") {
+          throw new ApiError(deriveErrorMessage(body), response.status, body);
+        }
+      }
       const errorData = await response.text();
       handleError(errorData);
       console.error("Error update from the server:", errorData);

@@ -48,6 +48,7 @@ import { Logo } from "@/components/molecules/logo/Logo";
 import { ModelPricingSummary } from "@/components/molecules/models/ModelPricingSummary";
 import UpdateModelCredentialsModal from "./update_model_credentials_modal";
 import ModelInfoEditForm, { type ModelEditSubmitValues, type TouchedPricingField } from "./ModelInfoEditForm";
+import { modelNameConflict, NameConflictContext } from "./subscriptions/ModelNameConflict";
 import { Tag } from "./tag_management/types";
 import { getDisplayModelName } from "./view_model/model_name_display";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -81,6 +82,7 @@ export default function ModelInfoView({
   const [isCredentialModalOpen, setIsCredentialModalOpen] = useState(false);
   const [isUpdateCredentialsModalOpen, setIsUpdateCredentialsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [conflict, setConflict] = useState<ReturnType<typeof modelNameConflict>>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [existingCredential, setExistingCredential] = useState<CredentialItem | null>(null);
   const [showCacheControl, setShowCacheControl] = useState(false);
@@ -258,6 +260,7 @@ export default function ModelInfoView({
     try {
       if (!accessToken) return;
       setIsSaving(true);
+      setConflict(null);
 
       const parsedExtraParams = parseModelExtraParams(values.litellm_extra_params);
       if (parsedExtraParams === null) {
@@ -411,6 +414,11 @@ export default function ModelInfoView({
       toast.success("Model settings updated successfully");
       setIsEditing(false);
     } catch (error) {
+      const holder = modelNameConflict(error);
+      if (holder) {
+        setConflict(holder);
+        return;
+      }
       console.error("Error updating model:", error);
       toast.fromError("Failed to update model settings");
     } finally {
@@ -717,27 +725,32 @@ export default function ModelInfoView({
                 </div>
               </div>
               {localModelData ? (
-                <ModelInfoEditForm
-                  key={localModelData.model_info?.id}
-                  localModelData={localModelData}
-                  modelData={modelData}
-                  teamAlias={aliasForTeam(localModelData.model_info?.team_id)}
-                  accessToken={accessToken}
-                  isEditing={isEditing}
-                  isSaving={isSaving}
-                  isWildcardModel={isWildcardModel}
-                  ptuCostAttributionEnabled={ptuCostAttributionEnabled}
-                  showCacheControl={showCacheControl}
-                  setShowCacheControl={setShowCacheControl}
-                  onCancel={() => setIsEditing(false)}
-                  onSubmit={handleModelUpdate}
-                  modelAccessGroups={modelAccessGroups}
-                  guardrailsList={guardrailsList}
-                  tagsList={tagsList}
-                  credentialsList={credentialsList}
-                  healthCheckModelOptions={healthCheckModelOptions}
-                  teams={assignableTeams}
-                />
+                <NameConflictContext.Provider value={conflict}>
+                  <ModelInfoEditForm
+                    key={localModelData.model_info?.id}
+                    localModelData={localModelData}
+                    modelData={modelData}
+                    teamAlias={aliasForTeam(localModelData.model_info?.team_id)}
+                    accessToken={accessToken}
+                    isEditing={isEditing}
+                    isSaving={isSaving}
+                    isWildcardModel={isWildcardModel}
+                    ptuCostAttributionEnabled={ptuCostAttributionEnabled}
+                    showCacheControl={showCacheControl}
+                    setShowCacheControl={setShowCacheControl}
+                    onCancel={() => {
+                      setConflict(null);
+                      setIsEditing(false);
+                    }}
+                    onSubmit={handleModelUpdate}
+                    modelAccessGroups={modelAccessGroups}
+                    guardrailsList={guardrailsList}
+                    tagsList={tagsList}
+                    credentialsList={credentialsList}
+                    healthCheckModelOptions={healthCheckModelOptions}
+                    teams={assignableTeams}
+                  />
+                </NameConflictContext.Provider>
               ) : (
                 <p className="text-sm">Loading...</p>
               )}

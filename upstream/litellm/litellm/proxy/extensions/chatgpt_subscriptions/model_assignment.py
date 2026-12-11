@@ -66,8 +66,15 @@ async def validate_model_assignment(incoming, auth, existing=None, router=None):
     identifier = getattr(getattr(existing, 'model_info', None), 'id', None)
     peers = [item for item in (router.registry().all() if router is not None else [])
              if item.get('model_name') == name and (item.get('model_info') or {}).get('id') != identifier]
-    if any((item.get('model_info') or {}).get(ASSIGNMENT) for item in peers):
-        raise HTTPException(409, 'This public model name belongs to a managed subscription assignment.')
+    holder = next((item for item in peers if (item.get('model_info') or {}).get(ASSIGNMENT)), None)
+    if holder is not None:
+        from litellm.proxy._types import ProxyException
+
+        raise ProxyException(
+            code=409, type='subscription_name_conflict', param='model_name',
+            message=f'Model "{name}" already uses this public name. Add the subscription to that model instead of creating another one.',
+            provider_specific_fields={'model_name': holder['model_name'], 'model_id': holder['model_info']['id']},
+        )
     if not (is_subscription_model(effective) or is_subscription_model(previous_params) or assignment is not None):
         return incoming
     require_subscription_admin(auth)

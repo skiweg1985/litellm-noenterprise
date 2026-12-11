@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import React, { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ModelInfoView from "./model_info_view";
+import { ApiError } from "@/lib/http/client";
 import { toast } from "@/lib/toast";
 import * as networking from "./networking";
 vi.mock("./model_info/KubernetesPodsCard", () => ({
@@ -672,6 +673,31 @@ describe("ModelInfoView", () => {
     fireEvent.change(modelNameInput, { target: { value: "Updated Model Name" } });
 
     expect(modelNameInput).toHaveValue("Updated Model Name");
+  });
+
+  it("shows a rename conflict beside the name field with a link to the holder", async () => {
+    const user = userEvent.setup();
+    const message = 'Model "shared" already uses this public name. Add the subscription to that model instead.';
+    mockModelPatchUpdateCall.mockRejectedValueOnce(
+      new ApiError(message, 409, {
+        error: {
+          type: "subscription_name_conflict",
+          provider_specific_fields: { model_name: "shared", model_id: "m/2" },
+        },
+      }),
+    );
+    render(<ModelInfoView {...DEFAULT_ADMIN_PROPS} />, { wrapper });
+    await user.click(await screen.findByRole("button", { name: /edit settings/i }));
+    const field = await screen.findByPlaceholderText("Enter model name");
+    fireEvent.change(field, { target: { value: "shared" } });
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(await screen.findByRole("link", { name: "Open shared" })).toHaveAttribute(
+      "href",
+      "/ui/models-and-endpoints?model=m%2F2",
+    );
+    expect(field).toHaveAccessibleDescription(`${message} Open shared`);
+    await user.type(field, "-separate");
+    expect(screen.queryByRole("link", { name: "Open shared" })).toBeNull();
   });
 
   it("should cancel editing when cancel button is clicked", async () => {
