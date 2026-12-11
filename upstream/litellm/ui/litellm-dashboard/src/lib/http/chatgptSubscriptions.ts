@@ -19,6 +19,13 @@ type SubscriptionMetadata = Pick<
   "account" | "subscription_id" | "display_name" | "connection_revision" | "retired" | "state" | "token_valid"
 >;
 
+export interface SubscriptionModelUsage {
+  model_id: string;
+  model_name: string;
+  mode: components["schemas"]["SubscriptionAssignment"]["mode"];
+  subscription_count: number;
+}
+
 export interface SubscriptionAccount extends SubscriptionIdentity, SubscriptionMetadata {
   token_expires_at: number | null;
   last_refresh_at: number | null;
@@ -32,7 +39,15 @@ export interface SubscriptionAccount extends SubscriptionIdentity, SubscriptionM
   } | null;
   quota_error?: string | null;
   available_models?: {
-    models: { slug: string; name: string; configured: boolean; context_window: number | null; reasoning: string[] }[];
+    models: {
+      slug: string;
+      name: string;
+      configured: boolean;
+      context_window: number | null;
+      reasoning: string[];
+      used_here?: SubscriptionModelUsage[];
+      used_elsewhere?: SubscriptionModelUsage[];
+    }[];
     missing: { model_name: string; slug: string }[];
   } | null;
   available_models_error?: string | null;

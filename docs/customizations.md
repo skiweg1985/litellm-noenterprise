@@ -254,6 +254,9 @@ Hooks in upstream files:
   `?page=` links), API types (`scripts/gen-api-types.mjs`, `lib/http/`).
   Subscription links open the add-model tab through upstream's URL tabs on
   the models page; `panels/AddModelPanel.tsx` applies the subscription prefill.
+  The accounts endpoint in `admin.py` groups deployments by provider model and
+  ID. `lib/http/chatgptSubscriptions.ts` and the subscription card expose local
+  and other assignments with links, routing modes and member counts.
   Issue #48 adds the following dashboard changes (application paths are relative to `src/`).
   - Subscription cards and admin status in `app/(dashboard)/chatgpt-subscriptions/page.tsx`,
     `page.integration.test.tsx`, `fair-use/page.tsx` and `fair-use/page.integration.test.tsx`.

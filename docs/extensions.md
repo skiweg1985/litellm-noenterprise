@@ -55,6 +55,10 @@ only if unattended device-authorization initiation is desired. Existing signed-i
 accounts refresh in the background. Starting the unconfigured image does not
 connect a ChatGPT account or consume subscription quota.
 
+**Subscription models** lists the LiteLLM models that use each provider model.
+Follow a model name to open its details. Each link shows the routing mode and
+subscription count, including models assigned only to other subscriptions.
+
 To publish a model in the dashboard, choose **Add** beside an available
 model on the subscription card. The native model form preselects the subscription
 and model; choose a unique public model name and save. Alternatively, select
