@@ -178,8 +178,8 @@ registry and lifecycle, device sign-in, token storage, fixed assignment,
 ordered reserves, distribution, bulk assignment, per-attempt attribution,
 observed usage and quota monitoring. Shared types are in
 `types/proxy/subscription_attribution.py`.
-The model catalog request reports Codex CLI 0.171.0, so the catalog lists
-GPT-6.2 (`service.py`, override with `CHATGPT_CODEX_CLIENT_VERSION`).
+The model catalog request reports Codex CLI 0.177.1, so the catalog lists
+GPT-6.3 (`service.py`, override with `CHATGPT_CODEX_CLIENT_VERSION`).
 Subscription models work as alias targets and routing-group members: the
 currency check follows aliases and groups, and group candidates are expanded in
 place (`expansion.py`, `policy.py`).

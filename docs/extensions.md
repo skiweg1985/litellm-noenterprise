@@ -64,9 +64,8 @@ their subscription in the model edit form. Configuration-backed models display
 their assignment but remain read-only.
 
 The server checks the selected subscription and current model catalog when saving.
-The catalog request reports Codex CLI 0.171.0; older client versions do not
-list newer models such as GPT-6.2. Set `CHATGPT_CODEX_CLIENT_VERSION` to report
-another version.
+See [Codex client version](#codex-client-version) when a new model is missing
+from a subscription card.
 If the catalog is unavailable, retry after refreshing the connection. Existing
 models remain visible. A fixed assignment cannot fall back to another model or
 use a caller-supplied subscription selector; disconnecting its account makes new
@@ -171,6 +170,28 @@ The `chatgpt-account:` value is an account selector, not a provider secret.
 Missing or unknown selectors fail instead of falling back to another account.
 Request logs record the subscription actually used at each provider attempt. Catalog visibility does not
 automatically create a model deployment.
+
+### Codex client version
+
+The model list on a subscription card comes from OpenAI, not from the model
+catalog. The proxy requests it as a Codex CLI client, and OpenAI lists only
+models whose minimum client version is at most the reported version. The proxy
+reports Codex CLI 0.177.1, the first version that lists GPT-6.3.
+
+When OpenAI releases a model that a ChatGPT subscription offers in Codex but the
+card does not list:
+
+1. Find the model's `minimal_client_version` in `codex-rs/models-manager/models.json`
+   of the [Codex repository](https://github.com/openai/codex).
+2. On a running gateway, set `CHATGPT_CODEX_CLIENT_VERSION` to a released Codex
+   version at least that high and restart the proxy. The model appears on the card
+   without a new image.
+3. Raise the default of `CODEX_CLIENT_VERSION` in
+   `litellm/proxy/extensions/chatgpt_subscriptions/service.py` and the version in
+   this section and in `docs/customizations.md`.
+
+The version affects only the model list. Requests to subscription models do not
+send it.
 
 ## Distribute model requests
 
