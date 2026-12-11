@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
     outputs:
       changed: ${{ steps.result.outputs.changed }}
       digest: ${{ steps.result.outputs.digest }}
@@ -56,26 +57,30 @@ jobs:
             --previous "$RUNNER_TEMP/previous.json" --catalog "$RUNNER_TEMP/checked" \
             --report "$RUNNER_TEMP/checked/report.json" "${args[@]}" 2>"$RUNNER_TEMP/validation-error"
           cp "$RUNNER_TEMP/checked/model_prices_and_context_window.json" catalog/
-      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-      - name: Cache compiled Rust dependencies
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
-        with:
-          context: .
-          platforms: linux/amd64
-          target: native-deps
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=catalog-native-deps-amd64
-          cache-to: type=gha,scope=catalog-native-deps-amd64,mode=max,ignore-error=true
-      - name: Build and test the candidate in the installed image
-        id: image
+      # Gateways load the catalog into a released image, so the check uses the latest
+      # image that passed every test on main and was published to GHCR.
+      - name: Pull the latest tested image
+        id: tested
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          docker buildx build --platform linux/amd64 --progress plain --load \
-            --build-arg NATIVE_BASE=native-deps -t litellm-catalog:checked .
-          docker run --rm --network none --entrypoint python \
-            -e LITELLM_LOCAL_MODEL_COST_MAP=True \
-            -e CHECKED_CATALOG_DIR=/checked -v "$RUNNER_TEMP/checked:/checked:ro" \
-            -v "$PWD/tests/deployment_patches/test_model_catalog.py:/tests/test_model_catalog.py:ro" \
-            litellm-catalog:checked /tests/test_model_catalog.py -v CandidateCatalogTests
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/baseline.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=10"
+          for sha in $(gh api "$runs" --jq '.workflow_runs[].head_sha'); do
+            image="ghcr.io/$GITHUB_REPOSITORY:${sha::12}"
+            if docker pull --quiet "$image"; then
+              echo "image=$image" >> "$GITHUB_OUTPUT"
+              docker image inspect --format '{{index .RepoDigests 0}}' "$image" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "No tested image found on GHCR" >&2
+          exit 1
+      - name: Load the candidate in the tested image
+        id: image
+        env:
+          IMAGE: ${{ steps.tested.outputs.image }}
+        run: python3 scripts/test_catalog_candidate.py "$IMAGE" "$RUNNER_TEMP/checked"
       - name: Identify checked bytes and compare with published catalog
         id: result
         shell: bash
@@ -104,6 +109,7 @@ jobs:
           UPSTREAM: ${{ steps.upstream.outcome }}
           VALIDATION: ${{ steps.validation.outcome }}
           IMAGE: ${{ steps.image.outcome }}
+          TESTED: ${{ steps.tested.outcome }}
         run: |
           reason=check
           if [ "$UPSTREAM" = failure ]; then reason=upstream; fi
@@ -111,7 +117,7 @@ jobs:
             reason=validation
             if grep -Eq '^update_model_catalog.py: error: [0-9]+ of [0-9]+ known entries have unusual price changes$' "$RUNNER_TEMP/validation-error"; then reason=prices; fi
           fi
-          if [ "$IMAGE" = failure ]; then reason=image; fi
+          if [ "$IMAGE" = failure ] || [ "$TESTED" = failure ]; then reason=image; fi
           echo "reason=$reason" >> "$GITHUB_OUTPUT"
 
   publish:

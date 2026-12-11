@@ -40,6 +40,30 @@ class CandidateCatalogTests(unittest.TestCase):
             self.assertEqual(model[field], entry[field])
 
 
+@unittest.skipUnless(os.getenv('CANDIDATE_CATALOG_URL'), 'requires a served candidate')
+class RuntimeCandidateCatalogTests(unittest.TestCase):
+    """The candidate as a running gateway loads it from the publication URL."""
+
+    def test_loads_the_candidate_at_runtime(self):
+        candidate = Path(os.environ['CHECKED_CATALOG_DIR'])
+        expected = (candidate / 'model_prices_and_context_window.json').read_bytes()
+        source = json.loads((candidate / 'source.json').read_bytes())
+        self.assertEqual(hashlib.sha256(expected).hexdigest(), source['catalog_sha256'])
+        info = get_model_cost_map_source_info()
+        self.assertEqual((info['source'], info['url'], info['fallback_reason']),
+                         ('remote', os.environ['CANDIDATE_CATALOG_URL'], None))
+        revision = hashlib.sha1(b'blob %d\0' % len(expected) + expected, usedforsecurity=False).hexdigest()
+        self.assertEqual(info['source_revision'], revision)
+        catalog = json.loads(expected)
+        # The fallback rules are not a model entry; LiteLLM keeps them apart from the model map.
+        missing = sorted(name for name in catalog if name not in litellm.model_cost and name != 'fallback_generalizations')
+        self.assertEqual(missing, [], 'entries of the candidate missing after loading')
+        entry = catalog[AZURE]
+        model = litellm.get_model_info(AZURE)
+        for field in ('input_cost_per_token', 'output_cost_per_token', 'mode'):
+            self.assertEqual(model[field], entry[field])
+
+
 class ModelCatalogTests(unittest.TestCase):
     def test_uses_the_bundled_catalog(self):
         self.assertEqual(get_model_cost_map_source_info()["source"], "local")

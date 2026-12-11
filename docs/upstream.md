@@ -276,7 +276,12 @@ uses only the bundled catalog.
 ### Publish and monitor the catalog
 
 `model-catalog.yml` on `main` checks daily. Start an additional check with
-`gh workflow run model-catalog.yml --ref main`. Before first publication, apply
+`gh workflow run model-catalog.yml --ref main`. After the catalog rules pass,
+`scripts/test_catalog_candidate.py` serves the candidate over HTTP to the latest
+image that passed every test on `main` and was published to GHCR. The check passes
+only if that image loads it as `source: remote` with every entry and the expected
+revision, as a running gateway would. It builds no image; the bundled fallback
+inside an image is checked by the image CI. Before first publication, apply
 an active branch ruleset targeting `model-catalog` that blocks deletion and
 force pushes but permits the publisher to create the branch and fast-forward
 it. Leave `main` protection in place. Do not initialize the branch from `main`
