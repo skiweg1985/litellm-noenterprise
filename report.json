@@ -1,11 +1,36 @@
 {
-    "added": [],
-    "changed_prices": [
-        "fal_ai/blackforestlabs/flux-3-max/image-to-video",
-        "fal_ai/blackforestlabs/flux-3-max/keyframes-to-video",
-        "fal_ai/blackforestlabs/flux-3-max/text-to-video"
+    "added": [
+        "fal_ai/alibaba/happy-wan/prime/image-to-video",
+        "fal_ai/alibaba/happy-wan/prime/text-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/fast/image-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/fast/reference-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/fast/text-to-video",
+        "gemini/gemini-transcribe-1",
+        "gemini/gemini-transcribe-live-1",
+        "together_ai/deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
     ],
-    "unusual_prices": [],
+    "changed_prices": [
+        "databricks/databricks-kimi-k3-1-pro-fast",
+        "fal_ai/alibaba/happy-wan/image-to-video",
+        "fal_ai/alibaba/happy-wan/text-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/image-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/reference-to-video",
+        "fal_ai/blackforestlabs/flux-3.1/text-to-video",
+        "fal_ai/bytedance/seedream/v5.5/edit",
+        "fal_ai/bytedance/seedream/v5.5/text-to-image",
+        "fal_ai/fal-ai/vidu/q4/image-to-video",
+        "fal_ai/fal-ai/vidu/q4/reference-to-video",
+        "fal_ai/krea/v3/edit",
+        "fal_ai/krea/v3/text-to-image",
+        "fal_ai/minimax/h3-max-turbo/reference-to-video",
+        "replicate/alibaba/wan-3"
+    ],
+    "unusual_prices": [
+        "fal_ai/fal-ai/vidu/q4/image-to-video",
+        "fal_ai/fal-ai/vidu/q4/reference-to-video",
+        "fal_ai/krea/v3/edit",
+        "fal_ai/krea/v3/text-to-image"
+    ],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
         "amazon.nova-canvas-v1:0",
