@@ -242,7 +242,10 @@ function ModelUsage({ model, elsewhere = false }: { model: SubscriptionModelUsag
   return (
     <p className="text-xs text-muted-foreground">
       Used by{" "}
-      <Link className="text-primary underline" href={`${uiHref("models-and-endpoints/")}?model=${encodeURIComponent(model.model_id)}`}>
+      <Link
+        className="text-primary underline"
+        href={`${uiHref("models-and-endpoints/")}?model=${encodeURIComponent(model.model_id)}`}
+      >
         {model.model_name}
       </Link>
       {elsewhere && (model.subscription_count === 1 ? " on another subscription" : " on other subscriptions")}
@@ -251,6 +254,8 @@ function ModelUsage({ model, elsewhere = false }: { model: SubscriptionModelUsag
   );
 }
 
+type OpenAssignment = (account: SubscriptionAccount, modelId?: string) => void;
+
 function SubscriptionModels({
   account,
   busy,
@@ -258,7 +263,7 @@ function SubscriptionModels({
 }: {
   account: SubscriptionAccount;
   busy: boolean;
-  assign?: (account: SubscriptionAccount) => void;
+  assign?: OpenAssignment;
 }) {
   const canAddModel = account.token_valid && !account.retired && account.subscription_id;
   return (
@@ -283,9 +288,24 @@ function SubscriptionModels({
                 <div className="min-w-0 flex-1 space-y-1 break-words">
                   <span>{model.slug}</span>
                   {model.used_here?.map((usage) => <ModelUsage key={usage.model_id} model={usage} />)}
-                  {model.used_elsewhere?.map((usage) => <ModelUsage key={usage.model_id} model={usage} elsewhere />)}
+                  {model.used_elsewhere?.map((usage) => (
+                    <div key={usage.model_id}>
+                      <ModelUsage model={usage} elsewhere />
+                      {canAddModel && assign && !model.configured && !model.used_here?.length && (
+                        <Button
+                          className="mt-1 h-auto max-w-full whitespace-normal break-all"
+                          variant="outline"
+                          size="xs"
+                          disabled={busy}
+                          onClick={() => assign(account, usage.model_id)}
+                        >
+                          Add to {usage.model_name}
+                        </Button>
+                      )}
+                    </div>
+                  ))}
                 </div>
-                {canAddModel && (
+                {canAddModel && !model.configured && !model.used_here?.length && !model.used_elsewhere?.length && (
                   <Link
                     className={buttonVariants({ variant: "ghost", size: "xs" })}
                     href={subscriptionModelHref(account.subscription_id!, model.slug)}
@@ -423,7 +443,7 @@ function AccountCard({
   busy: boolean;
   act: (request: ActionRequest) => void;
   rename: (account: SubscriptionAccount) => void;
-  assign?: (account: SubscriptionAccount) => void;
+  assign?: OpenAssignment;
   settings: React.ReactNode;
 }) {
   const request: RequestAction = (steps, title, description) => {
@@ -649,7 +669,7 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
   const [confirmation, setConfirmation] = useState<ActionRequest | null>(null);
   const [nameDialog, setNameDialog] = useState<{ account?: SubscriptionAccount } | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [bulkAccount, setBulkAccount] = useState<SubscriptionAccount | null>(null);
+  const [review, setReview] = useState<{ account: string; modelId?: string } | null>(null);
   const nameOptions: UseMutationOptions<
     SubscriptionAccount,
     Error,
@@ -716,7 +736,7 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
         busy={busy || query.isFetching || query.isError}
         act={act}
         rename={openNameDialog}
-        assign={setBulkAccount}
+        assign={(item, modelId) => setReview({ account: item.account, modelId })}
         settings={settingsFor(account)}
       />
     );
@@ -779,11 +799,12 @@ function Subscriptions({ accessToken, userId }: { accessToken: string; userId: s
           {items.length === 0 && <NoActiveSubscriptions />}
         </>
       )}
-      {bulkAccount && (
+      {review && (
         <SubscriptionBulkAssignment
           accessToken={accessToken}
-          account={bulkAccount.account}
-          onClose={() => setBulkAccount(null)}
+          account={review.account}
+          modelId={review.modelId}
+          onClose={() => setReview(null)}
           onSaved={() => {
             void queryClient.invalidateQueries({ queryKey: key });
           }}

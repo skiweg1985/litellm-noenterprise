@@ -101,6 +101,26 @@ class SubscriptionBulkTests(models.SubscriptionModelTests):
         )
         self.assertEqual(rejected.status_code, 409, rejected.text)
 
+    def test_single_review_moves_one_model_from_elsewhere_to_used_here(self):
+        original, _ = self.connect("Original")
+        added, _ = self.connect("Added")
+        name, created = self.create(original)
+        identifier = created.json()["model_id"]
+
+        def usage():
+            overview = self.client.get("/chatgpt/api/accounts").json()
+            card = next(a for a in overview["accounts"] if a["subscription_id"] == added["subscription_id"])
+            return next(m for m in card["available_models"]["models"] if m["slug"] == "gpt-5.4")
+
+        plan = self.preview(added)["models"]
+        row = next(m for m in plan if m["model_id"] == identifier)
+        self.assertIn(identifier, [m["model_id"] for m in usage()["used_elsewhere"]])
+        saved = self.apply(added, [{"model_id": identifier, "version": row["version"], "action": "distribution"}])
+        self.assertEqual([r["status"] for r in saved.json()["results"]], ["saved"])
+        self.assertIn({"model_id": identifier, "model_name": name, "mode": "distribution", "subscription_count": 2},
+                      usage()["used_here"])
+        self.assertCountEqual([m["model_id"] for m in plan], [m["model_id"] for m in self.preview(added)["models"]])
+
     def test_fixed_actions_are_explicit_and_reserve_mode_cannot_be_replaced(self):
         original, _ = self.connect("ExplicitOriginal")
         added, identity = self.connect("ExplicitAdded")
@@ -148,6 +168,14 @@ class SubscriptionBulkTests(models.SubscriptionModelTests):
         self.assertEqual(
             rejected.json()["results"][0]["status"], "error", rejected.text
         )
+        distributed = self.apply(
+            another,
+            [{"model_id": identifier, "version": row["version"], "action": "distribution"}],
+        )
+        self.assertEqual(distributed.json()["results"][0]["status"], "saved", distributed.text)
+        current = next(m for m in self.preview(another)["models"] if m["model_id"] == identifier)["current"]
+        self.assertEqual(current["mode"], "distribution")
+        self.assertEqual(current["subscription_ids"], [added["subscription_id"], another["subscription_id"]])
 
     def test_simultaneous_saves_use_atomic_model_version_check(self):
         from concurrent.futures import ThreadPoolExecutor

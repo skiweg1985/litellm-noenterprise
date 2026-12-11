@@ -60,6 +60,21 @@ describe("bulk subscription assignment review", () => {
       .mockResolvedValue({ results: [{ model_id: "fixed", status: "saved", message: "Assignment saved." }] });
   });
 
+  it("suggests distribution for a single preferred model but allows keeping the reserve order", async () => {
+    renderWithProviders(
+      <SubscriptionBulkAssignment accessToken="fixture" account="new-account" modelId="reserve" onClose={vi.fn()} />,
+    );
+    expect(await screen.findByText("Original, New")).toBeVisible();
+    await userEvent.click(screen.getByRole("combobox", { name: "Change for Assistant" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Keep current order and add as reserve" }));
+    expect(screen.getByText("Original → New")).toBeVisible();
+    expect(saveBulkAssignments).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save assignment" }));
+    expect(saveBulkAssignments).toHaveBeenCalledWith("fixture", "new-account", [
+      { model_id: "reserve", version: "version-a", action: "append" },
+    ]);
+  });
+
   it("requires an explicit fixed-model choice and saves only selected reviewed models", async () => {
     renderWithProviders(<SubscriptionBulkAssignment accessToken="fixture" account="new-account" onClose={vi.fn()} />);
     const reserve = await screen.findByRole("region", { name: "Model Assistant" });
