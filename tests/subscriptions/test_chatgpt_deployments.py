@@ -2,7 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from litellm.proxy.extensions.chatgpt_subscriptions.admin import resolve_deployments
+from litellm.proxy.extensions.chatgpt_subscriptions.admin import catalog, resolve_deployments
 
 CREDENTIALS = {
     "chatgpt-default": {"api_key": "chatgpt-account:default"},
@@ -21,6 +21,24 @@ def deployment(name, id_, credential=None, api_key=None, model="chatgpt/gpt-6-so
 
 
 class ResolveTests(unittest.TestCase):
+    def test_usage_is_grouped_by_model_id_across_subscriptions(self):
+        accounts = {"a": "first", "b": "second", "c": "third"}
+        models = []
+        for mode, ids in [("fixed", ["a"]), ("priority", ["a", "b"]), ("distribution", ["b", "c"])]:
+            model = deployment(mode, mode + "-id")
+            model["model_info"]["subscription_assignment"] = {"mode": mode, "subscription_ids": ids}
+            models.append(model)
+        snapshot = resolve_deployments(models, CREDENTIALS.get, set(accounts.values()), accounts)
+        for account, modes in [("first", ["fixed", "priority"]), ("second", ["priority", "distribution"]),
+                               ("third", ["distribution"])]:
+            own = [d for d in snapshot if d["account"] == account]
+            row = catalog([{"slug": "gpt-6-sol", "visible": True}], own, snapshot)["models"][0]
+            self.assertEqual([m["mode"] for m in row["used_here"]], modes)
+            self.assertCountEqual(row["used_here"] + row["used_elsewhere"], [
+                {"model_id": mode + "-id", "model_name": mode, "mode": mode, "subscription_count": count}
+                for mode, count in [("fixed", 1), ("priority", 2), ("distribution", 2)]
+            ])
+
     def resolve(self, *deployments, known=("default", "account-a")):
         return resolve_deployments(list(deployments), CREDENTIALS.get, set(known))
 

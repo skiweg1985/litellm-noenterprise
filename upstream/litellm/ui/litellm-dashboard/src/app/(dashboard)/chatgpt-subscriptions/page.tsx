@@ -30,6 +30,7 @@ import {
   SubscriptionIdentity,
   QuotaWindow,
   SubscriptionOverview,
+  type SubscriptionModelUsage,
 } from "@/lib/http/chatgptSubscriptions";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -236,6 +237,20 @@ function PendingAccount({
   );
 }
 
+function ModelUsage({ model, elsewhere = false }: { model: SubscriptionModelUsage; elsewhere?: boolean }) {
+  const modes = { fixed: "Fixed", priority: "Preferred with reserves", distribution: "Distributed" };
+  return (
+    <p className="text-xs text-muted-foreground">
+      Used by{" "}
+      <Link className="text-primary underline" href={`${uiHref("models-and-endpoints/")}?model=${encodeURIComponent(model.model_id)}`}>
+        {model.model_name}
+      </Link>
+      {elsewhere && (model.subscription_count === 1 ? " on another subscription" : " on other subscriptions")}
+      {` · ${modes[model.mode]} · ${model.subscription_count} ${model.subscription_count === 1 ? "subscription" : "subscriptions"}`}
+    </p>
+  );
+}
+
 function SubscriptionModels({
   account,
   busy,
@@ -265,11 +280,11 @@ function SubscriptionModels({
                 className="flex min-h-10 min-w-0 items-center gap-3 border-b py-1 text-sm"
                 title={model.name}
               >
-                <span className="min-w-0 flex-1 truncate">{model.slug}</span>
-                <StatusBadge
-                  tone={model.configured ? "success" : "neutral"}
-                  label={model.configured ? "Configured" : "Not configured"}
-                />
+                <div className="min-w-0 flex-1 space-y-1 break-words">
+                  <span>{model.slug}</span>
+                  {model.used_here?.map((usage) => <ModelUsage key={usage.model_id} model={usage} />)}
+                  {model.used_elsewhere?.map((usage) => <ModelUsage key={usage.model_id} model={usage} elsewhere />)}
+                </div>
                 {canAddModel && (
                   <Link
                     className={buttonVariants({ variant: "ghost", size: "xs" })}

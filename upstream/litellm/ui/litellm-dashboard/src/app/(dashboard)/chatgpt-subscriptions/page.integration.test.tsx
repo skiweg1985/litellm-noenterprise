@@ -58,7 +58,7 @@ function account(overrides: Partial<SubscriptionAccount> = {}): SubscriptionAcco
       ],
     },
     available_models: {
-      models: [{ slug: "example-model", name: "Example model", configured: true, context_window: null, reasoning: [] }],
+      models: [{ slug: "example-model", name: "Example model", configured: false, context_window: null, reasoning: [] }],
       missing: [],
     },
     ...overrides,
@@ -346,11 +346,29 @@ describe("ChatGPT subscription management", () => {
     expect(screen.queryByText("current@example.test")).not.toBeInTheDocument();
   });
 
-  it("uses the existing session and shows quotas and assigned models without a key form", async () => {
+  it("links local and other assignments with routing modes and member counts", async () => {
+    const item = account();
+    Object.assign(item.available_models!.models[0], {
+      configured: true,
+      used_here: [
+        { model_id: "m/1", model_name: "shared", mode: "distribution", subscription_count: 2 },
+        { model_id: "m2", model_name: "fallback", mode: "priority", subscription_count: 3 },
+      ],
+      used_elsewhere: [{ model_id: "m3", model_name: "single", mode: "fixed", subscription_count: 1 }],
+    });
+    getSubscriptions.mockResolvedValue({ accounts: [item], problems: [] });
+    mount();
+    const shared = await screen.findByRole("link", { name: "shared" });
+    expect(shared).toHaveAttribute("href", "/ui/models-and-endpoints?model=m%2F1");
+    expect(shared.parentElement).toHaveTextContent("Distributed · 2 subscriptions");
+    expect(screen.getByRole("link", { name: "fallback" }).parentElement).toHaveTextContent("Preferred with reserves · 3 subscriptions");
+    expect(screen.getByRole("link", { name: "single" }).parentElement).toHaveTextContent("on another subscription · Fixed · 1 subscription");
+  });
+
+  it("uses the existing session and shows quotas without a key form", async () => {
     mount();
     expect(await screen.findByRole("region", { name: "Subscription primary" })).toBeVisible();
     expect(screen.getByText("75% remaining")).toBeVisible();
-    expect(screen.getByText("Configured", { exact: true })).toBeVisible();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(getSubscriptions).toHaveBeenCalledWith("oidc-browser-session", expect.any(AbortSignal));
   });

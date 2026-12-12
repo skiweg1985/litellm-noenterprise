@@ -456,6 +456,9 @@ class LoginTests(unittest.TestCase):
         data = client.get("/chatgpt/api/accounts").json()["accounts"][0]
         self.assertEqual((data["state"], data["requests_24h"], data["models"]), ("ok", 4, ["gpt-old", "gpt-sub"]))
         available = data["available_models"]
+        self.assertEqual(available["models"][1]["used_here"], [
+            {"model_id": "dep-1", "model_name": "gpt-sub", "mode": "fixed", "subscription_count": 1}
+        ])
         self.assertEqual([(m["slug"], m["configured"]) for m in available["models"]],
                          [("gpt-6.1-sol", False), ("gpt-6-luna", True)])
         self.assertEqual(available["missing"], [{"model_name": "gpt-old", "slug": "gpt-4-retired"}])

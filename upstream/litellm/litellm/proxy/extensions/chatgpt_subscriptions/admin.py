@@ -108,6 +108,8 @@ def resolve_deployments(model_list, credential_values, known, subscription_accou
                 account = (subscription_accounts or {}).get(subscription_id)
                 found.append({
                     "model_name": deployment.get("model_name"),
+                    "mode": assignment.get("mode", "fixed"),
+                    "subscription_count": len(assignment["subscription_ids"]),
                     "slug": str(params["model"]).split("/", 1)[1],
                     "id": (deployment.get("model_info") or {}).get("id"),
                     "credential": None,
@@ -213,17 +215,34 @@ class RequestCounter:
         return self.value
 
 
-def catalog(models, own):
+def catalog(models, own, snapshot):
     """The subscription's models for the page, each marked if LiteLLM has a deployment.
 
     Hidden models only appear when a deployment uses them. `missing` lists
     deployments whose model is not in the subscription's list at all.
     """
     configured = {d["slug"] for d in own}
+    local_ids = {d["id"] for d in own}
+    # A managed deployment occurs once per member. Show it only once, locally
+    # whenever this subscription is among those members.
+    local, other = {}, {}
+    for deployment in snapshot:
+        model_id = deployment["id"]
+        if deployment["problem"] or not model_id or not deployment["model_name"]:
+            continue
+        group = local if model_id in local_ids else other
+        group.setdefault(deployment["slug"], {})[model_id] = {
+            "model_id": model_id,
+            "model_name": deployment["model_name"],
+            "mode": deployment.get("mode", "fixed"),
+            "subscription_count": deployment.get("subscription_count", 1),
+        }
     offered = {m["slug"] for m in models}
     return {
         "models": [
-            {**m, "configured": m["slug"] in configured}
+            {**m, "configured": m["slug"] in configured,
+             "used_here": list(local.get(m["slug"], {}).values()),
+             "used_elsewhere": list(other.get(m["slug"], {}).values())}
             for m in models if m["visible"] or m["slug"] in configured
         ],
         "missing": sorted(
@@ -269,7 +288,7 @@ def router(accounts, services, dependency=None, deployments=None, requests=None,
         available, available_error = None, None
         if status["token_valid"] and account.name in catalogs:
             try:
-                available = catalog((await catalogs[account.name].get())["models"], own)
+                available = catalog((await catalogs[account.name].get())["models"], own, snapshot)
             except MonitoringError as exc:
                 available_error = str(exc)
         counts = await requests()
