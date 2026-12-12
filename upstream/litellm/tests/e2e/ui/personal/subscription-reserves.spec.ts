@@ -22,7 +22,8 @@ test("administrators create and reorder a preferred subscription with reserves i
     for (const suffix of ["Preferred", "Reserve"]) {
       const label = `${suffix} ${marker}`;
       expect((await request.post("http://127.0.0.1:8091/control", {
-        data: { identity: `${suffix.toLowerCase()}-${marker}`, catalog_error: false, status: 200, statuses: [], status_by_identity: {}, models_by_identity: {}, stream_error: false, delay: 0 },
+        data: { identity: `${suffix.toLowerCase()}-${marker}`, catalog_error: false, status: 200, statuses: [], status_by_identity: {},
+          models_by_identity: { [`preferred-${marker}`]: ["gpt-5.1"], [`reserve-${marker}`]: ["gpt-5.1"] }, stream_error: false, delay: 0 },
       })).ok()).toBe(true);
       const created = await api("/chatgpt/api/accounts", "POST", { display_name: label });
       expect(created.status).toBe(200);
@@ -34,7 +35,7 @@ test("administrators create and reorder a preferred subscription with reserves i
       }).toBe(true);
     }
     await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${accounts[0].subscription_id}`);
-    await page.getByRole("region", { name: `Subscription ${accounts[0].display_name}`, exact: true }).getByRole("link", { name: "Add model gpt-5.4", exact: true }).click();
+    await page.getByRole("region", { name: `Subscription ${accounts[0].display_name}`, exact: true }).getByRole("link", { name: "Add model gpt-5.1", exact: true }).click();
     await page.getByRole("combobox", { name: "Subscription routing mode", exact: true }).click();
     await page.getByRole("option", { name: "Preferred subscription with reserves", exact: true }).click();
     await page.getByRole("combobox", { name: "Add subscription", exact: true }).click();

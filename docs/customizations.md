@@ -257,6 +257,9 @@ Hooks in upstream files:
   The accounts endpoint in `admin.py` groups deployments by provider model and
   ID. `lib/http/chatgptSubscriptions.ts` and the subscription card expose local
   and other assignments with links, routing modes and member counts.
+  `SubscriptionBulkAssignment.tsx` also handles a single model from the card.
+  It filters the review and save request to that ID. `bulk_assignment.py` also
+  accepts explicit distribution across existing reserves and the new member.
   Issue #48 adds the following dashboard changes (application paths are relative to `src/`).
   - Subscription cards and admin status in `app/(dashboard)/chatgpt-subscriptions/page.tsx`,
     `page.integration.test.tsx`, `fair-use/page.tsx` and `fair-use/page.integration.test.tsx`.

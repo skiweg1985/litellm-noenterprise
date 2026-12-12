@@ -58,7 +58,9 @@ function account(overrides: Partial<SubscriptionAccount> = {}): SubscriptionAcco
       ],
     },
     available_models: {
-      models: [{ slug: "example-model", name: "Example model", configured: false, context_window: null, reasoning: [] }],
+      models: [
+        { slug: "example-model", name: "Example model", configured: false, context_window: null, reasoning: [] },
+      ],
       missing: [],
     },
     ...overrides,
@@ -218,6 +220,58 @@ describe("ChatGPT subscription management", () => {
     );
   });
 
+  it("reviews only the chosen model, then refreshes the card after confirmation", async () => {
+    const user = userEvent.setup();
+    const item = account();
+    const usage = { model_id: "target", model_name: "Stable", mode: "fixed" as const, subscription_count: 1 };
+    item.available_models!.models[0].used_elsewhere = [usage, { ...usage, model_id: "other", model_name: "Other" }];
+    getSubscriptions.mockResolvedValue({ accounts: [item], problems: [] });
+    const row = {
+      ...usage,
+      upstream_model: "example-model",
+      version: "v1",
+      eligible: true,
+      selected: false,
+      current: { mode: "fixed" as const, names: ["Original"], subscription_ids: ["original"] },
+      proposed: null,
+      reason: null,
+    };
+    vi.mocked(getBulkAssignments).mockResolvedValue({
+      subscription_id: item.subscription_id,
+      display_name: "primary",
+      models: [row, { ...row, model_id: "other", model_name: "Other", selected: true }],
+    });
+    vi.mocked(saveBulkAssignments)
+      .mockReset()
+      .mockResolvedValue({
+        results: [{ model_id: "target", status: "saved", message: "Assignment saved." }],
+      });
+    mount();
+    expect(await screen.findByRole("button", { name: "Add to Other" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Add model/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add to Stable" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Assign primary to Stable" }));
+    expect(dialog.queryByText("Other")).toBeNull();
+    expect(dialog.getByText("Original")).toBeVisible();
+    expect(dialog.getByText("Original, primary")).toBeVisible();
+    expect(dialog.getByText("Distribute requests")).toBeVisible();
+    expect(saveBulkAssignments).not.toHaveBeenCalled();
+    const updated = account();
+    updated.available_models!.models[0].used_here = [{ ...usage, mode: "distribution", subscription_count: 2 }];
+    getSubscriptions.mockResolvedValue({ accounts: [updated], problems: [] });
+    await user.click(dialog.getByRole("button", { name: "Save assignment" }));
+    expect(saveBulkAssignments).toHaveBeenCalledExactlyOnceWith("oidc-browser-session", "primary", [
+      { model_id: "target", version: "v1", action: "distribution" },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Stable" }).parentElement).toHaveTextContent(
+        "Distributed · 2 subscriptions",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /Add to/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Add model/ })).toBeNull();
+  });
+
   it("shows one subscription at a time and keeps retired ones out of the paging", async () => {
     const user = userEvent.setup();
     const second = { account: "second", subscription_id: "subscription-second", display_name: "Second" };
@@ -360,9 +414,14 @@ describe("ChatGPT subscription management", () => {
     mount();
     const shared = await screen.findByRole("link", { name: "shared" });
     expect(shared).toHaveAttribute("href", "/ui/models-and-endpoints?model=m%2F1");
+    expect(screen.queryByRole("button", { name: "Add to single" })).toBeNull();
     expect(shared.parentElement).toHaveTextContent("Distributed · 2 subscriptions");
-    expect(screen.getByRole("link", { name: "fallback" }).parentElement).toHaveTextContent("Preferred with reserves · 3 subscriptions");
-    expect(screen.getByRole("link", { name: "single" }).parentElement).toHaveTextContent("on another subscription · Fixed · 1 subscription");
+    expect(screen.getByRole("link", { name: "fallback" }).parentElement).toHaveTextContent(
+      "Preferred with reserves · 3 subscriptions",
+    );
+    expect(screen.getByRole("link", { name: "single" }).parentElement).toHaveTextContent(
+      "on another subscription · Fixed · 1 subscription",
+    );
   });
 
   it("uses the existing session and shows quotas without a key form", async () => {

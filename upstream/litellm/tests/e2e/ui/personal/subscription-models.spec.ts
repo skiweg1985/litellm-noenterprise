@@ -7,7 +7,8 @@ test("an administrator publishes a subscription model from its catalog and uses 
   await request.post("http://127.0.0.1:8080/control/actor", {
     data: { sub: "model-browser-admin", oid: "model-browser-admin", roles: ["access", "admin"] },
   });
-  await request.post("http://127.0.0.1:8091/control", { data: { identity, catalog_error: false, status: 200, clear: true } });
+  // The fixture already routes gpt-5.4. Use an unassigned model for the Add flow.
+  await request.post("http://127.0.0.1:8091/control", { data: { identity, models_by_identity: { [identity]: ["gpt-5.2"] }, catalog_error: false, status: 200, clear: true } });
   await page.goto("/oidc/login");
   const api = async (path: string, method = "GET", body?: unknown) => page.evaluate(async ({ path, method, body }) => {
     const response = await fetch(path, {
@@ -27,7 +28,7 @@ test("an administrator publishes a subscription model from its catalog and uses 
       return result.data.accounts.find((row: { subscription_id: string }) => row.subscription_id === account.subscription_id)?.token_valid;
     }).toBe(true);
     await page.goto(`/ui/chatgpt-subscriptions/?subscription_id=${account.subscription_id}`);
-    await page.getByRole("region", { name: `Subscription ${label}`, exact: true }).getByRole("link", { name: "Add model gpt-5.4", exact: true }).click();
+    await page.getByRole("region", { name: `Subscription ${label}`, exact: true }).getByRole("link", { name: "Add model gpt-5.2", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Add Model", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("combobox", { name: "ChatGPT subscription", exact: true })).toHaveValue(label);
     const modelName = `browser-subscription-${testInfo.project.name}`;

@@ -59,6 +59,13 @@ connect a ChatGPT account or consume subscription quota.
 Follow a model name to open its details. Each link shows the routing mode and
 subscription count, including models assigned only to other subscriptions.
 
+If only other subscriptions use the provider model, choose **Add to** beside
+the existing model. Compare **Current** and **After saving**. Accept distribution
+or add a reserve to a fixed or preferred model to keep the current order.
+Choose **Save assignment** to update just this model. If the subscription already
+serves the model, follow its link to edit it. Use **Models + Endpoints → Add Model**
+with a different public name to create a separate fixed model.
+
 To publish a model in the dashboard, choose **Add** beside an available
 model on the subscription card. The native model form preselects the subscription
 and model; choose a unique public model name and save. Alternatively, select

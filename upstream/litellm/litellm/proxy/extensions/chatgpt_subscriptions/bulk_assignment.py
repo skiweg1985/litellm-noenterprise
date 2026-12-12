@@ -219,12 +219,13 @@ async def apply_choices(accounts, name, choices, auth):
             )
             continue
         current = row.current
-        if current.mode != "fixed" and choice.action != "append":
+        distribute_reserves = current.mode == "priority" and choice.action == "distribution"
+        if current.mode != "fixed" and choice.action != "append" and not distribute_reserves:
             results.append(
                 ModelSaveResult(
                     model_id=choice.model_id,
                     status="error",
-                    message="Existing reserve and distribution models can only add the new subscription here.",
+                    message="Choose a change that keeps all existing subscriptions.",
                 )
             )
             continue
