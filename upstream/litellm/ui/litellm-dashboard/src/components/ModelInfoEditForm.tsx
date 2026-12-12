@@ -1,6 +1,7 @@
 "use client";
 
 import { SubscriptionEditField } from "./subscriptions/SubscriptionEditField";
+import { ModelNameInput } from "./subscriptions/ModelNameConflict";
 import { isChatGPTModel } from "./subscriptions/modelAssignment";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleHelp } from "lucide-react";
@@ -385,7 +386,10 @@ const ModelInfoEditForm: React.FC<ModelInfoEditFormProps> = ({
       <FieldLabel>{label}</FieldLabel>
       {isEditing ? (
         <FormField control={form.control} name={name}>
-          {({ value, ...control }) => <Input {...control} value={(value as string) ?? ""} placeholder={placeholder} />}
+          {({ value, ...control }) => {
+            const TextInput = name === "model_name" ? ModelNameInput : Input;
+            return <TextInput {...control} value={(value as string) ?? ""} placeholder={placeholder} />;
+          }}
         </FormField>
       ) : (
         <Display>{(stored as string) || "Not Set"}</Display>

@@ -153,6 +153,19 @@ class SubscriptionModelTests(unittest.TestCase):
         if peer.status_code==200:
             self.models.append(peer.json()['model_id'])
         self.assertEqual(peer.status_code,409,peer.text)
+        _, other = self.create(account)
+        self.assertEqual(other.status_code, 200, other.text)
+        rename = self.client.patch('/model/' + other.json()['model_id'] + '/update', json={'model_name': name})
+        for conflict in (peer, rename):
+            self.assertEqual(conflict.status_code, 409, conflict.text)
+            error = conflict.json()['error']
+            self.assertEqual(error['type'], 'subscription_name_conflict')
+            self.assertEqual(error['param'], 'model_name')
+            self.assertEqual(error['provider_specific_fields'], {'model_name': name, 'model_id': created.json()['model_id']})
+            self.assertIn(name, error['message'])
+            self.assertIn('Add the subscription', error['message'])
+            for private in ('api_key', 'credential', 'chatgpt-account:', account['subscription_id'], account['account']):
+                self.assertNotIn(private, conflict.text)
 
     def test_provider_token_cannot_create_or_edit_subscription_models(self):
         account,_ = self.connect('Authorization')

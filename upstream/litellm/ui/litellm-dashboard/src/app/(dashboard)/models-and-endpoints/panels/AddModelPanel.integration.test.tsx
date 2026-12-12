@@ -10,6 +10,7 @@ import {
 } from "../../../../../tests/test-utils";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
+import { ApiError } from "@/lib/http/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddModelPanel from "./AddModelPanel";
 import { getSubscriptions } from "@/lib/http/chatgptSubscriptions";
@@ -262,6 +263,29 @@ describe("AddModelPanel submit payload contract", () => {
 
     expect(await screen.findByText("gpt-4o-2024-08-06")).toBeInTheDocument();
     expect(screen.queryByText("openai-gpt-4o-deployment-id")).not.toBeInTheDocument();
+  });
+
+  it("links the existing model from a conflicting public name and keeps the draft editable", async () => {
+    const message = 'Model "gpt-4o" already uses this public name. Add the subscription to that model instead.';
+    modelCreateCall.mockRejectedValueOnce(
+      new ApiError(message, 409, {
+        error: {
+          type: "subscription_name_conflict",
+          provider_specific_fields: { model_name: "gpt-4o", model_id: "m/1" },
+        },
+      }),
+    );
+    const { user, fillRequired, submit } = await setup();
+    await fillRequired();
+    await submit();
+    const field = within(screen.getByRole("table")).getByRole("textbox");
+    expect(await screen.findByRole("link", { name: "Open gpt-4o" })).toHaveAttribute(
+      "href",
+      "/ui/models-and-endpoints?model=m%2F1",
+    );
+    expect(field).toHaveAccessibleDescription(`${message} Open gpt-4o`);
+    await user.type(field, "-separate");
+    expect(screen.queryByRole("link", { name: "Open gpt-4o" })).toBeNull();
   });
 
   it("offers the catalog models once the catalog arrives after the provider was picked", async () => {

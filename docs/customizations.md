@@ -244,6 +244,10 @@ Hooks in upstream files:
   Since 1.109.5 `PatchModelRequest` is frozen; the subscription check returns
   a normalized copy, and the PATCH route authorizes the submitted parameters
   before it uses that copy.
+  `model_assignment.py` returns a typed 409 with the existing public name and
+  model ID. `networking.tsx` preserves this error for edits. Both native forms
+  use `subscriptions/ModelNameConflict.tsx` to link the conflicting name to
+  model details.
 - Dashboard: **ChatGPT subscriptions** page and usage page
   (`app/(dashboard)/chatgpt-subscriptions/`), `components/subscriptions/`,
   subscription fields in the native model forms (`AddModelForm.tsx`,

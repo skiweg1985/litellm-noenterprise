@@ -16,6 +16,22 @@ describe("modelPatchUpdateCall", () => {
 
   const sentBody = () => JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
 
+  it("preserves the holder and suggested action on a subscription name conflict", async () => {
+    const body = {
+      error: {
+        type: "subscription_name_conflict",
+        message: "Add the subscription to the existing model.",
+        provider_specific_fields: { model_id: "m2", model_name: "shared" },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(Response.json(body, { status: 409 }));
+    await expect(modelPatchUpdateCall("token", { model_name: "shared" }, "m1")).rejects.toMatchObject({
+      status: 409,
+      message: body.error.message,
+      body,
+    });
+  });
+
   it("does not echo unset prices from the loaded model_info, which the proxy would delete", async () => {
     await modelPatchUpdateCall(
       "token",

@@ -84,7 +84,10 @@ If the catalog is unavailable, retry after refreshing the connection. Existing
 models remain visible. A fixed assignment cannot fall back to another model or
 use a caller-supplied subscription selector; disconnecting its account makes new
 requests fail until it is connected again. Multiple deployments cannot share a
-fixed-assignment public name. Changes use the existing database model storage and
+fixed-assignment public name. If a public name is taken by a managed model,
+follow **Open** beside the name field and edit that model's subscriptions.
+Choose a different name to publish a separate model.
+Changes use the existing database model storage and
 survive proxy restarts.
 
 For reserves, choose **Preferred subscription with reserves** in the native model

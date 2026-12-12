@@ -1,4 +1,5 @@
 import { withSubscriptionSelection } from "../subscriptions/modelAssignment";
+import { modelNameConflict } from "../subscriptions/ModelNameConflict";
 import { toast } from "@/lib/toast";
 import { Model, modelCreateCall } from "../networking";
 import { resolveLitellmProviderSlug } from "../provider_info_helpers";
@@ -233,6 +234,8 @@ export const handleAddModelSubmit = async (values: any, accessToken: string, for
     callback && callback();
     form.resetFields();
   } catch (error) {
+    const conflict = modelNameConflict(error);
+    if (conflict) return conflict;
     toast.fromError("Failed to add model: " + error);
   }
 };
