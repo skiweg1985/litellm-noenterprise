@@ -67,8 +67,11 @@ serves the model, follow its link to edit it. Use **Models + Endpoints → Add M
 with a different public name to create a separate fixed model.
 
 To publish a model in the dashboard, choose **Add** beside an available
-model on the subscription card. The native model form preselects the subscription
-and model; choose a unique public model name and save. Alternatively, select
+model on the subscription card. The form suggests the model name without
+`chatgpt/`. With one compatible connection it selects **Fixed subscription**.
+With several it selects **Distribute requests** across all compatible connected
+subscriptions, starting with the card you opened. Change the name or routing
+before saving. To start without these suggestions, select
 **ChatGPT Subscription** in **Models + Endpoints → Add Model**, then choose a
 connected subscription and its offered model. Existing database models can change
 their subscription in the model edit form. Configuration-backed models display

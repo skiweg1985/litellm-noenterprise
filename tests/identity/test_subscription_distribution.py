@@ -45,6 +45,18 @@ class SubscriptionDistributionTests(log_tests.SubscriptionLogTests):
         self.assertEqual(set(self.control()['seen']), set(expected))
         self.assertEqual(len(self.control()['seen']), count)
 
+    def test_card_prefill_creates_one_model_in_card_first_order(self):
+        peer, _ = self.connect('Peer')
+        card, _ = self.connect('Card')
+        name, created = self.create_distribution([card, peer])
+        self.assertEqual(created.status_code, 200, created.text)
+        stored = [row for row in self.client.get('/v1/model/info').json()['data'] if row['model_name'] == name]
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]['litellm_params']['model'], 'chatgpt/gpt-5.4')
+        assignment = stored[0]['model_info']['subscription_assignment']
+        self.assertEqual(assignment['mode'], 'distribution')
+        self.assertEqual(assignment['subscription_ids'], [card['subscription_id'], peer['subscription_id']])
+
     def test_disconnect_recovery_retirement_and_membership_edit_preserve_isolation(self):
         import time
         first, first_identity = self.connect('LifecycleFirst')
