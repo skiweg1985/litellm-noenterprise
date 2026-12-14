@@ -1,29 +1,6 @@
 {
-    "added": [
-        "opencode_go/glm-5.4",
-        "opencode_go/hy4",
-        "opencode_go/hy4-flash",
-        "opencode_go/longcat-2.5",
-        "opencode_go/minimax-m4",
-        "opencode_go/qwen4-max",
-        "opencode_go/step-5",
-        "opencode_go/subq-savant-1.4-free",
-        "resetdata/deepseek/deepseek-v4.1-flash",
-        "sarvam/qwen38-27b",
-        "zai/glm-5.4"
-    ],
-    "changed_prices": [
-        "bedrock/us-gov-east-1/anthropic.claude-sonnet-4-5-20250929-v1:0",
-        "bedrock/us-gov-west-1/anthropic.claude-sonnet-4-5-20250929-v1:0",
-        "opencode_go/deepseek-v4-pro",
-        "opencode_go/deepseek-v4.1-flash",
-        "opencode_go/gpt-5.6-luna",
-        "opencode_go/gpt-6-luna",
-        "opencode_go/kimi-k3.1-pro",
-        "opencode_go/minimax-m3",
-        "replicate/prunaai/p-video-2-pro-replace",
-        "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0"
-    ],
+    "added": [],
+    "changed_prices": [],
     "unusual_prices": [],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
