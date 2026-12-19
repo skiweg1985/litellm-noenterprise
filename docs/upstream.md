@@ -273,6 +273,27 @@ uses only the bundled catalog.
   `effective_at` and `source` in `scheduled_pricing`. LiteLLM 1.109.5 does not
   apply scheduled prices; the catalog keeps them for later releases.
 
+### Reasoning metadata on database models
+
+Database deployments whose upstream model has no entry in the catalog get no
+reasoning metadata from LiteLLM. `/v1/model/info` and `/model_group/info` then
+report no reasoning support or effort levels, and OpenCode shows neither a
+reasoning model nor effort variants.
+
+Set the fields on the deployment's `model_info` (dashboard **Model Info** or
+`PATCH /model/{model_id}/update`):
+
+```json
+"supports_reasoning": true,
+"reasoning_effort_levels": ["none", "low", "high", "max"]
+```
+
+Choose the levels the provider accepts. OpenRouter lists them in
+`GET /api/v1/models` under `reasoning.supported_efforts`; some models also
+accept `max` or `xhigh`.
+Stored `model_info` takes precedence over catalog fields. The update reloads
+the model; clients see the fields at their next model discovery.
+
 ### Publish and monitor the catalog
 
 `model-catalog.yml` on `main` checks daily. Start an additional check with

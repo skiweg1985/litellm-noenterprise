@@ -402,6 +402,10 @@ To send Azure Sol requests upstream through Responses, set
 `model_info.mode: responses` on the Azure deployment. LiteLLM's existing
 bridge handles Chat Completions clients on that deployment.
 
+Database models whose upstream model has no catalog entry need
+`model_info.supports_reasoning` and `model_info.reasoning_effort_levels` set
+explicitly ([details](upstream.md#reasoning-metadata-on-database-models)).
+
 ## Playground voice models
 
 Upstream's Playground opens every model with mode `realtime` on `/v1/realtime`,
