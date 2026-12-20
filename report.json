@@ -1,29 +1,10 @@
 {
     "added": [
-        "azure/gpt-live-1.1",
-        "databricks/databricks-deepseek-v4-1-flash-1214-fast",
-        "fal_ai/bytedance/seedance-2.6/image-to-video",
-        "fal_ai/bytedance/seedance-2.6/text-to-video",
-        "fireworks_ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
-        "gemini/gemini-4-helium-eap",
-        "gemini/gemini-helium",
-        "github_copilot/gemini-helium",
-        "gpt-live-1.2",
-        "runwayml/fish_drama_3",
-        "runwayml/fish_s2_1_pro",
-        "runwayml/krea_image_3",
-        "runwayml/muse_image_2",
-        "runwayml/seedance2_6",
-        "vertex_ai/gemini-helium",
-        "wandb/Qwen/Qwen4-35B-A3B",
-        "wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+        "bivia/bivia",
+        "bivia/dec-1",
+        "fireworks_ai/accounts/fireworks/routers/glm-5p3-flash-ultrafast"
     ],
-    "changed_prices": [
-        "databricks/databricks-deepseek-v4-1-flash-1214",
-        "databricks/system.ai.gpt-6-3-astra",
-        "databricks/system.ai.typesafeai-jev-1-16-0",
-        "runwayml/happywan_prime"
-    ],
+    "changed_prices": [],
     "unusual_prices": [],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
