@@ -1,6 +1,6 @@
 {
     "repository": "BerriAI/litellm",
-    "revision": "4a52123f99da25845a1315dbc2d1f4c0b390aba4",
-    "upstream_sha256": "e6aa6dd439106dd31cc2fe4d4dcec97c0937f0bbf0b4e3774a1798634620ebaa",
-    "catalog_sha256": "788a5042b5273826335b13ff9b8939f5e21e9375d28866aed602853c69c0132c"
+    "revision": "295a1f19eb87dce950aa611153636f5eac16f797",
+    "upstream_sha256": "a14fc9ca64bece16d5d71c440041e8af4e6cb982b397cfc09ae40c562fa1b40d",
+    "catalog_sha256": "1196f30da1eb8dea44185dd0d3a5f668c73c63f3d61eaf50bdf6d470bebbdc0f"
 }
