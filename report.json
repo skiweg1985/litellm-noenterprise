@@ -1,19 +1,14 @@
 {
     "added": [
-        "fireworks_ai/accounts/fireworks/models/hy4p1-flash",
-        "huawei_maas/deepseek-v4.1-flash-1214"
+        "lyceum/z-ai/glm-5.4"
     ],
     "changed_prices": [
-        "bedrock_mantle/openai.gpt-daybreak-blue-5.6-sol",
-        "global.openai.gpt-daybreak-blue-5.6-sol",
-        "soniox/stt-rt-preview",
-        "soniox/stt-rt-preview-v2",
-        "soniox/stt-rt-v3",
-        "soniox/stt-rt-v3-preview",
-        "soniox/stt-rt-v4",
-        "soniox/stt-rt-v5",
-        "soniox/stt-rt-v6",
-        "us.openai.gpt-daybreak-blue-5.6-sol"
+        "empiriolabs/glm-5-2",
+        "empiriolabs/glm-5-3-flash",
+        "empiriolabs/kimi-k2-7-code",
+        "empiriolabs/muse-spark-1-1",
+        "empiriolabs/muse-spark-1-2",
+        "empiriolabs/muse-spark-1-3"
     ],
     "unusual_prices": [],
     "kept": [
