@@ -1,16 +1,35 @@
 {
     "added": [
-        "lyceum/z-ai/glm-5.4"
+        "fireworks_ai/accounts/fireworks/routers/glm-5p4-spot",
+        "opencode/gemini-decision-1",
+        "opencode/gemini-decision-2",
+        "opencode/gpt-6-luna-decision",
+        "opencode/jev-1.13",
+        "opencode/jev-1.13-free",
+        "opencode/jev-1.14",
+        "opencode/jev-1.16",
+        "perplexity/anthropic/claude-opus-5-6",
+        "perplexity/google/gemini-helium",
+        "perplexity/guardian-1-decider",
+        "perplexity/openai/gpt-6.3-astra",
+        "perplexity/perplexity/hydra-1-flash"
     ],
     "changed_prices": [
-        "empiriolabs/glm-5-2",
-        "empiriolabs/glm-5-3-flash",
-        "empiriolabs/kimi-k2-7-code",
-        "empiriolabs/muse-spark-1-1",
-        "empiriolabs/muse-spark-1-2",
-        "empiriolabs/muse-spark-1-3"
+        "embed-multilingual-light-v3.0",
+        "perplexity/anthropic/claude-haiku-4-5",
+        "perplexity/anthropic/claude-opus-4-5",
+        "perplexity/anthropic/claude-opus-4-6",
+        "perplexity/anthropic/claude-opus-4-7",
+        "perplexity/anthropic/claude-opus-4-8",
+        "perplexity/anthropic/claude-opus-5",
+        "perplexity/anthropic/claude-sonnet-4-5",
+        "perplexity/anthropic/claude-sonnet-4-6",
+        "perplexity/anthropic/claude-sonnet-5",
+        "together_ai/deepseek-ai/DeepSeek-V4.1-Flash-1214-spot"
     ],
-    "unusual_prices": [],
+    "unusual_prices": [
+        "embed-multilingual-light-v3.0"
+    ],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
         "amazon.nova-canvas-v1:0",
@@ -192,6 +211,7 @@
         "minimax/minimax-latest",
         "mistral/glm-5-latest-short",
         "moonshot/kimi-latest",
+        "perplexity/guardian-decider-latest",
         "perplexity/pplx-decider-flash-latest",
         "perplexity/pplx-decider-latest",
         "replicate/google/nano-banana-latest",
