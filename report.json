@@ -1,34 +1,21 @@
 {
     "added": [
-        "fireworks_ai/accounts/fireworks/routers/glm-5p4-spot",
-        "opencode/gemini-decision-1",
-        "opencode/gemini-decision-2",
-        "opencode/gpt-6-luna-decision",
-        "opencode/jev-1.13",
-        "opencode/jev-1.13-free",
-        "opencode/jev-1.14",
-        "opencode/jev-1.16",
-        "perplexity/anthropic/claude-opus-5-6",
-        "perplexity/google/gemini-helium",
-        "perplexity/guardian-1-decider",
-        "perplexity/openai/gpt-6.3-astra",
-        "perplexity/perplexity/hydra-1-flash"
+        "databricks/system.ai.claude-fable-5-1-pre-efs-zdr",
+        "databricks/system.ai.claude-fable-5-2-pre-efs-zdr",
+        "fal_ai/krea/v2/large/image-to-image",
+        "fal_ai/krea/v2/medium/image-to-image",
+        "fal_ai/krea/v2/medium/turbo/image-to-image",
+        "gradium/stt-translate",
+        "wandb/thinkingmachines/Inkling-2-Small"
     ],
     "changed_prices": [
-        "embed-multilingual-light-v3.0",
-        "perplexity/anthropic/claude-haiku-4-5",
-        "perplexity/anthropic/claude-opus-4-5",
-        "perplexity/anthropic/claude-opus-4-6",
-        "perplexity/anthropic/claude-opus-4-7",
-        "perplexity/anthropic/claude-opus-4-8",
-        "perplexity/anthropic/claude-opus-5",
-        "perplexity/anthropic/claude-sonnet-4-5",
-        "perplexity/anthropic/claude-sonnet-4-6",
-        "perplexity/anthropic/claude-sonnet-5",
-        "together_ai/deepseek-ai/DeepSeek-V4.1-Flash-1214-spot"
+        "fal_ai/blackforestlabs/flux-3/edit-image",
+        "fal_ai/blackforestlabs/flux-3/text-to-image",
+        "gradium/default"
     ],
     "unusual_prices": [
-        "embed-multilingual-light-v3.0"
+        "fal_ai/blackforestlabs/flux-3/edit-image",
+        "fal_ai/blackforestlabs/flux-3/text-to-image"
     ],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
