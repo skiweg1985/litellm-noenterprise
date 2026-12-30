@@ -1,22 +1,18 @@
 {
     "added": [
-        "databricks/system.ai.claude-fable-5-1-pre-efs-zdr",
-        "databricks/system.ai.claude-fable-5-2-pre-efs-zdr",
-        "fal_ai/krea/v2/large/image-to-image",
-        "fal_ai/krea/v2/medium/image-to-image",
-        "fal_ai/krea/v2/medium/turbo/image-to-image",
-        "gradium/stt-translate",
-        "wandb/thinkingmachines/Inkling-2-Small"
+        "fireworks_ai/accounts/fireworks/models/drex",
+        "fireworks_ai/accounts/fireworks/routers/muse-spark-open-ultrafast",
+        "gnani/evon-v3.5",
+        "oathbreaker/oathbreaker-hy4.1-flash",
+        "replicate/ideogram-ai/ideogram-v4-turbo",
+        "replicate/recraft-ai/recraft-v4-styles",
+        "replicate/recraft-ai/recraft-v4-styles-svg"
     ],
     "changed_prices": [
         "fal_ai/blackforestlabs/flux-3/edit-image",
-        "fal_ai/blackforestlabs/flux-3/text-to-image",
-        "gradium/default"
-    ],
-    "unusual_prices": [
-        "fal_ai/blackforestlabs/flux-3/edit-image",
         "fal_ai/blackforestlabs/flux-3/text-to-image"
     ],
+    "unusual_prices": [],
     "kept": [
         "1024-x-1024/50-steps/bedrock/amazon.nova-canvas-v1:0",
         "amazon.nova-canvas-v1:0",
