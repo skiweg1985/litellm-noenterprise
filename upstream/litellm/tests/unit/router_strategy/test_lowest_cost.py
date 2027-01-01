@@ -1,4 +1,4 @@
-import asyncio, copy, importlib, os, time
+import asyncio, copy, importlib, logging, os, time
 from datetime import datetime
 
 import pytest
@@ -6,6 +6,7 @@ import pytest
 import litellm
 from litellm.caching.caching import DualCache
 from litellm.router_strategy.lowest_cost import LowestCostLoggingHandler
+from litellm.litellm_core_utils.get_litellm_params import get_litellm_params
 from litellm.litellm_core_utils.logging_worker import GLOBAL_LOGGING_WORKER
 from litellm.utils import _invalidate_model_cost_lowercase_map
 from tests._vcr_conftest_common import install_live_call_probe, record_vcr_outcome
@@ -72,6 +73,28 @@ async def test_log_success_event_keeps_cost_bookkeeping_out_of_the_latency_routi
 
     assert [cache.get_cache(key=latency_key) for latency_key in LATENCY_KEYS] == [latency_entry, latency_entry]
     assert _recorded_minute_counters(cache) == {"tpm": 12, "rpm": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
+async def test_log_success_event_ignores_a_call_that_was_not_routed_to_a_deployment(
+    use_async: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    cache = DualCache()
+    handler = LowestCostLoggingHandler(router_cache=cache)
+    start = datetime(2026, 1, 1, 12, 0, 0)
+    end = datetime(2026, 1, 1, 12, 0, 2)
+    unrouted_call = {"litellm_params": get_litellm_params(metadata={"model_group": "gpt-5.5-pool"})}
+    assert unrouted_call["litellm_params"]["model_info"] is None
+
+    with caplog.at_level(logging.ERROR, logger="LiteLLM"):
+        if use_async:
+            await handler.async_log_success_event(unrouted_call, _chat_response_with_no_completion_tokens(), start, end)
+        else:
+            handler.log_success_event(unrouted_call, _chat_response_with_no_completion_tokens(), start, end)
+
+    assert [record.getMessage() for record in caplog.records] == []
+    assert cache.get_cache(key=COST_KEY) is None
 
 
 @pytest.mark.asyncio
