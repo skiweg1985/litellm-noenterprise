@@ -772,3 +772,32 @@ def test_partial_optional_catalog_never_advertises_freshness() -> None:
     assert result.ttl_ms == 0
     assert result.cache_scope == "private"
 
+
+@pytest.mark.asyncio
+async def test_operation_exit_serializes_no_server_when_no_route_was_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy.mcp_server.mcp_server_manager import MCPServerManager
+
+    manager: Final = MCPServerManager()
+    manager.config_mcp_servers = {
+        name: MCPServer(server_id=name, name=name, transport=MCPTransport.http) for name in ("alpha", "beta", "gamma")
+    }
+    manager.published_tool_routes = {"alpha-search": "alpha"}
+    identity: Final = catalog._configuration_identity
+    serialized: Final[list[str]] = []
+
+    def counting_identity(server: MCPServer) -> str:
+        serialized.append(server.name)
+        return identity(server)
+
+    monkeypatch.setattr(catalog, "_configuration_identity", counting_identity)
+
+    async with manager.catalog.operation():
+        serialized.clear()
+    assert serialized == []
+    assert manager.published_tool_routes == {"alpha-search": "alpha"}
+
+    async with manager.catalog.operation() as snapshot:
+        snapshot.routing["beta-lookup"] = "beta"
+    assert manager.published_tool_routes == {"alpha-search": "alpha", "beta-lookup": "beta"}

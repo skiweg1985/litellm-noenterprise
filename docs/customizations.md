@@ -59,6 +59,7 @@ test files.
 | [Model price updates](#model-price-updates)                                                     | #60           | —                                                                             |
 | [Removed upstream features](#removed-upstream-features)                                         | #46           | —                                                                             |
 | [Unpriced model monitoring](#unpriced-model-monitoring)                                         | #69           | [extensions.md](extensions.md#monitor-models-without-a-price)                 |
+| [MCP request overhead and router usage logging](#mcp-request-overhead-and-router-usage-logging) | #108          | —                                                                             |
 
 Pull request numbers refer to
 [skiweg1985/litellm-noenterprise](https://github.com/skiweg1985/litellm-noenterprise/pulls?q=is%3Apr+is%3Amerged).
@@ -480,6 +481,21 @@ Introduced in #69 (spec #63).
   the spend logs in `requests.py`. Check both lists again with each update.
 - Upstream's `litellm_zero_cost_requests_total` metric is no replacement: it
   ignores models without any price and needs Prometheus.
+
+## MCP request overhead and router usage logging
+
+Backports of two upstream changes. Drop each one once the imported release
+contains it.
+
+- BerriAI/litellm#59342 (issue BerriAI/litellm#59176, open on 2027-01-01):
+  `proxy/mcp_server/catalog.py` no longer serializes every MCP server
+  configuration when an operation has no tool routes to compare. The check at
+  the start of an operation still serializes them when tool routes are
+  published, and `operation()` still copies all servers.
+- BerriAI/litellm#62083 (merged on 2026-12-28, not in v1.116.0):
+  `router_strategy/lowest_cost.py` and `router_strategy/lowest_tpm_rpm.py` skip
+  successful calls without a deployment, such as MCP calls, instead of logging a
+  traceback. The error messages name the correct callback.
 
 ## Removed upstream features
 
